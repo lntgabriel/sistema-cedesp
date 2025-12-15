@@ -1,11 +1,11 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  ArrowLeft, ArrowRight, CheckCircle, AlertTriangle, 
-  Camera, Trash2, ChevronDown, Upload, Maximize2, Move, ZoomIn 
-} from 'lucide-react';
+  ArrowLeft, ArrowRight, CheckCircle, AlertTriangle, Camera, Trash2, 
+  ChevronDown, Maximize2, ZoomIn, X, Upload 
+} from 'lucide-react'; 
 
-// --- CONEXÃO COM O FIREBASE ---
+// FIREBASE
 import { db } from '../services/firebaseConnection';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 
@@ -15,794 +15,485 @@ export default function Matricula() {
   const totalSteps = 9; 
   const [isSaving, setIsSaving] = useState(false);
 
-  // --- ESTADOS DA CÂMERA E EDITOR ---
+  // Estados Camera
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const videoRef = useRef(null);
   const [stream, setStream] = useState(null);
-
-  // Estado do Editor de Foto (Crop/Resize)
-  const [editor, setEditor] = useState({ 
-    isOpen: false, 
-    imgSrc: null, 
-    zoom: 1, 
-    pan: { x: 0, y: 0 },
-    dragStart: null 
-  });
   
-  // Ref para imagem dentro do editor
-  const editorImgRef = useRef(null); 
+  // Editor (Crop)
+  const [editor, setEditor] = useState({ isOpen: false, imgSrc: null, zoom: 1, pan: { x: 0, y: 0 }, dragStart: null });
+  const editorImgRef = useRef(null);
 
-  // Controle do Modal (Aviso)
+  // Modais e Erros
   const [modal, setModal] = useState({ isOpen: false, type: '', title: '', message: '' });
-  
-  // Estado de Erros (Para pintar de vermelho)
   const [errors, setErrors] = useState({});
+  const [loadingCep, setLoadingCep] = useState(false);
 
   const closeModal = () => setModal({ ...modal, isOpen: false });
   const showModal = (type, title, message) => setModal({ isOpen: true, type, title, message });
 
-  // --- DADOS DA FICHA COMPLETA (SEM CORTES) ---
+  // DADOS
   const [formData, setFormData] = useState({
-    // Curso e Turno
-    nomeCurso: '', 
-    periodo: '', 
-    cursoSecundario: '',
-    
-    // Dados Pessoais
-    fotoPerfil: '', 
-    nomeCompleto: '', 
-    cpf: '', 
-    nis: '', 
-    rg: '', 
-    orgaoExpeditor: '', 
-    ufRg: '',
-    dataNascimento: '', 
-    idade: '', 
-    nacionalidade: 'Brasileira', 
-    naturalidade: '', 
-    estadoNascimento: '',
-    sexo: '', 
-    racaCor: '', 
-    estadoCivil: '', 
-    temFilhos: '', 
-    quantosFilhos: '',
-    
-    // Medidas e Uniforme
-    tamanhoCamiseta: '', 
-    tamanhoJaleco: '', 
-    tamanhoJalecoManual: '',
-    
-    // EPIs (Só se for técnico)
-    tamanhoLuva: '', 
-    tamanhoCalcado: '', 
-    tipoOculos: '', 
-    
-    // Contato e Endereço
-    email: '', 
-    telefone: '', 
-    celular: '', 
-    celularRecado: '', 
-    recadoCom: '',
-    cep: '', 
-    logradouro: '', 
-    numero: '', 
-    complemento: '', 
-    bairro: '', 
-    cidade: '', 
-    ufEndereco: '', 
-    pontoReferencia: '',
-    
-    // Família
-    nomePai: '', 
-    nomeMae: '', 
-    responsavelEducando: '', 
-    grauParentesco: '', 
-    ocupacaoResponsavel: '', 
-    cpfResponsavel: '',
-    
-    // Sócio-Econômico
-    qtdPessoasCasa: '', 
-    qtdComodos: '', 
-    tipoMoradia: '', 
-    valorAluguel: '', 
-    temBanheiro: '', 
-    saneamento: '', 
-    rendaFamiliarTotal: '', 
-    possuiBeneficio: '', 
-    nomeBeneficio: '', 
-    valorBeneficio: '', 
-    
-    // Histórico e Trabalho
-    tipoEscola: '', 
-    escolaridadeNivel: '', 
-    nomeEscola: '', 
-    trabalhoFormal: '', 
-    ocupacaoAtual: '', 
-    fezCursoCedesp: '', 
-    cursoCedespQual: '', 
-    cursoCedespAno: '',
-    
-    // Saúde e Termos
-    deficiencia: '', 
-    qualDeficiencia: '', 
-    temAlergia: '', 
-    alergia: '', 
-    problemaSaude: '', 
-    tratamentoMedico: '', 
-    ubsReferencia: '', 
-    vacinacaoEmDia: '',
-    direitoImagem: false, 
-    permissaoPasseio: false, 
-    observacao: ''
+    nomeCurso: '', periodo: '', cursoSecundario: '', // Agora cursoSecundario está aqui perto
+    fotoPerfil: '',
+    nomeCompleto: '', cpf: '', nis: '', rg: '', orgaoExpeditor: '', ufRg: '',
+    dataNascimento: '', idade: '', nacionalidade: 'Brasileira', naturalidade: '', estadoNascimento: '',
+    sexo: '', racaCor: '', estadoCivil: '', temFilhos: '', quantosFilhos: '',
+    tamanhoJaleco: '', tamanhoJalecoManual: '',
+    tamanhoLuva: '', tamanhoCalcado: '', tipoOculos: '', 
+    email: '', telefone: '', celular: '', celularRecado: '', recadoCom: '',
+    cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', ufEndereco: '', pontoReferencia: '',
+    nomePai: '', nomeMae: '', responsavelEducando: '', grauParentesco: '', ocupacaoResponsavel: '', cpfResponsavel: '',
+    qtdPessoasCasa: '', qtdComodos: '', tipoMoradia: '', valorAluguel: '', temBanheiro: '', saneamento: '', 
+    rendaFamiliarTotal: '', possuiBeneficio: '', nomeBeneficio: '', valorBeneficio: '', situacaoFamiliar: '',
+    tipoEscola: '', escolaridadeNivel: '', nomeEscola: '', trabalhoFormal: '', ocupacaoAtual: '', 
+    deficiencia: '', qualDeficiencia: '', temAlergia: '', alergia: '', 
+    problemaSaude: '', tratamentoMedico: '', ubsReferencia: '', vacinacaoEmDia: '',
+    direitoImagem: false, permissaoPasseio: false, observacao: ''
   });
 
-  // --- LISTAS DE DADOS ---
+  // AUTO-SAVE
+  useEffect(() => {
+    const saved = localStorage.getItem('cedesp_rascunho');
+    if (saved) { try { setFormData(JSON.parse(saved)); } catch (e) {} }
+  }, []);
+
+  useEffect(() => { localStorage.setItem('cedesp_rascunho', JSON.stringify(formData)); }, [formData]);
+
   const cursosDisponiveis = [
-    "Auxiliar Administrativo", 
-    "Criação de Páginas Web", 
-    "Operador de Microcomputador",
-    "Mecânica de Motor Ciclo Otto", 
-    "Mecânica de Suspensão, Direção e Freios",
-    "Eletricista Instalador com Automação Residencial", 
-    "Comandos Elétricos e CLP"
+    "Auxiliar Administrativo", "Criação de Páginas Web", "Operador de Microcomputador",
+    "Mecânica de Motor Ciclo Otto", "Mecânica de Suspensão e Freios", 
+    "Eletricista Instalador com Automação Residencial", "Comando Elétricos e CLP"
   ];
   
   const listaUfs = ["SP", "RJ", "MG", "ES", "PR", "SC", "RS", "MS", "MT", "GO", "DF", "BA", "SE", "AL", "PE", "PB", "RN", "CE", "PI", "MA", "TO", "PA", "AP", "RR", "AM", "AC", "RO"];
-  const cidadesPrincipais = ["São Paulo", "Guarulhos", "Osasco", "Santo André", "São Bernardo do Campo", "Diadema", "Mauá", "Taboão da Serra", "Embu das Artes", "Itapecerica da Serra"];
   const tamanhosJalecoList = ["P", "M", "G", "GG", "G1", "G2", "G3", "Tamanho Especial"];
-  const tamanhosRoupa = ["PP", "P", "M", "G", "GG", "G1", "G2"];
   const tamanhosLuva = ["P", "M", "G"];
   const tamanhosCalcado = Array.from({length: 14}, (_, i) => String(i + 33)); // 33 ao 46
   const qtdOpcoes = Array.from({length: 10}, (_, i) => String(i + 1)).concat(["Mais de 10"]);
 
-  // --- LÓGICA DE CÂMERA ---
+  // --- MÁSCARA DINHEIRO ---
+  const formatCurrency = (value) => {
+    const onlyDigits = value.replace(/\D/g, "");
+    if (onlyDigits === "") return "";
+    const number = Number(onlyDigits) / 100;
+    return number.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  };
+
+  // --- API CEP ---
+  const checkCEP = async (e) => {
+    const cep = e.target.value.replace(/\D/g, '');
+    if (cep.length === 8) {
+      setLoadingCep(true);
+      try {
+        const res = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+        const data = await res.json();
+        if (!data.erro) {
+            setFormData(prev => ({ ...prev, logradouro: data.logradouro, bairro: data.bairro, cidade: data.localidade, ufEndereco: data.uf }));
+        }
+      } catch (err) {} 
+      finally { setLoadingCep(false); }
+    }
+  };
+
+  // --- CÂMERA & EDITOR ---
   const startCamera = async () => {
     setIsCameraOpen(true);
     try {
-      const mediaStream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } } });
       setStream(mediaStream);
-      if (videoRef.current) videoRef.current.srcObject = mediaStream;
+      setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = mediaStream; }, 500);
     } catch (err) {
-      alert("Erro ao acessar câmera. Verifique as permissões ou use upload de arquivo.");
+      alert("Câmera indisponível. Use Arquivo.");
       setIsCameraOpen(false);
     }
   };
+  const stopCamera = () => { if(stream) stream.getTracks().forEach(t=>t.stop()); setStream(null); setIsCameraOpen(false); };
+  const capturePhoto = () => { if(!videoRef.current)return; const cvs=document.createElement("canvas"); cvs.width=videoRef.current.videoWidth; cvs.height=videoRef.current.videoHeight; cvs.getContext("2d").drawImage(videoRef.current,0,0); stopCamera(); openEditor(cvs.toDataURL("image/jpeg")); };
+  const handlePhotoUpload = (e) => { const f=e.target.files[0]; if(f){ const r=new FileReader(); r.onload=ev=>openEditor(ev.target.result); r.readAsDataURL(f); } };
+  const removePhoto = () => setFormData(prev => ({ ...prev, fotoPerfil: '' }));
 
-  const stopCamera = () => {
-    if (stream) stream.getTracks().forEach(track => track.stop());
-    setStream(null);
-    setIsCameraOpen(false);
-  };
-
-  const capturePhoto = () => {
-    const video = videoRef.current;
-    if(!video) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0);
-    const rawBase64 = canvas.toDataURL("image/jpeg"); 
-    
-    stopCamera();
-    openEditor(rawBase64); // Envia para o modal de ajuste
-  };
-
-  const handlePhotoUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-         openEditor(reader.result); // Envia para o modal de ajuste
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  // --- LÓGICA DO EDITOR (CROP/RESIZE) ---
-  const openEditor = (imgSrc) => {
-    setEditor({ isOpen: true, imgSrc, zoom: 1, pan: { x: 0, y: 0 }, dragStart: null });
-  };
-
-  const closeEditor = () => {
-    setEditor({ ...editor, isOpen: false, imgSrc: null });
-  };
-
-  // Funções de Arrastar (Mouse e Touch)
-  const handlePointerDown = (e) => {
-    e.preventDefault(); 
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    setEditor(prev => ({ ...prev, dragStart: { x: clientX - prev.pan.x, y: clientY - prev.pan.y } }));
-  };
-
-  const handlePointerMove = (e) => {
-    if (!editor.dragStart) return;
-    e.preventDefault();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    
-    setEditor(prev => ({ 
-        ...prev, 
-        pan: { 
-            x: clientX - prev.dragStart.x, 
-            y: clientY - prev.dragStart.y 
-        } 
-    }));
-  };
-
-  const handlePointerUp = () => {
-    setEditor(prev => ({ ...prev, dragStart: null }));
-  };
-
+  // EDITOR
+  const openEditor = (imgSrc) => setEditor({ isOpen: true, imgSrc, zoom: 1, pan: { x: 0, y: 0 }, dragStart: null });
+  const closeEditor = () => setEditor({ ...editor, isOpen: false });
+  const handlePointerDown = (e) => { e.preventDefault(); const cx = e.touches ? e.touches[0].clientX : e.clientX; const cy = e.touches ? e.touches[0].clientY : e.clientY; setEditor(p => ({ ...p, dragStart: { x: cx - p.pan.x, y: cy - p.pan.y } })); };
+  const handlePointerMove = (e) => { if (!editor.dragStart) return; e.preventDefault(); const cx = e.touches ? e.touches[0].clientX : e.clientX; const cy = e.touches ? e.touches[0].clientY : e.clientY; setEditor(p => ({ ...p, pan: { x: cx - p.dragStart.x, y: cy - p.dragStart.y } })); };
+  const handlePointerUp = () => setEditor(p => ({ ...p, dragStart: null }));
   const saveEditedPhoto = () => {
-    const img = editorImgRef.current;
-    if(!img) return;
-
-    // Tamanho final fixo (3x4 de qualidade: 600x800px)
-    const finalW = 600;
-    const finalH = 800;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = finalW;
-    canvas.height = finalH;
-    const ctx = canvas.getContext('2d');
-    
-    // Fundo Branco (para caso a foto não cubra tudo)
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(0,0, finalW, finalH);
-
-    // Cálculos de Proporção e Corte
-    const viewBoxW = 240; // Largura do editor na tela
-    const scaleFactor = finalW / viewBoxW; // Fator de escala da tela para o canvas
-
-    const drawX = editor.pan.x * scaleFactor + (finalW / 2) - ((img.naturalWidth * editor.zoom * scaleFactor) / 2);
-    const drawY = editor.pan.y * scaleFactor + (finalH / 2) - ((img.naturalHeight * editor.zoom * scaleFactor) / 2);
-    const drawW = img.naturalWidth * editor.zoom * scaleFactor;
-    const drawH = img.naturalHeight * editor.zoom * scaleFactor;
-
-    ctx.drawImage(img, drawX, drawY, drawW, drawH);
-
-    const resultBase64 = canvas.toDataURL("image/jpeg", 0.85); 
-    setFormData(prev => ({ ...prev, fotoPerfil: resultBase64 }));
-    closeEditor();
+    const finalW = 480; const finalH = 640; const cvs = document.createElement('canvas'); cvs.width = finalW; cvs.height = finalH; const ctx = cvs.getContext('2d'); const img = editorImgRef.current;
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0,0, finalW, finalH);
+    const scale = finalW / 240;
+    const dW = img.naturalWidth * editor.zoom * scale; const dH = img.naturalHeight * editor.zoom * scale;
+    const dX = (editor.pan.x * scale) + (finalW / 2) - (dW / 2); const dY = (editor.pan.y * scale) + (finalH / 2) - (dH / 2);
+    ctx.drawImage(img, dX, dY, dW, dH);
+    setFormData(prev => ({ ...prev, fotoPerfil: cvs.toDataURL("image/jpeg", 0.8) })); closeEditor();
   };
 
-  // --- VALIDAÇÃO DE IDADE ---
-  const validateAge = (dataNasc) => {
-    if (!dataNasc) return { valid: false, msg: "Data obrigatória" };
-    const hoje = new Date();
-    const nascimento = new Date(dataNasc);
-    let idade = hoje.getFullYear() - nascimento.getFullYear();
-    const mes = hoje.getMonth() - nascimento.getMonth();
-    if (mes < 0 || (mes === 0 && hoje.getDate() < nascimento.getDate())) idade--;
-
-    if (idade < 15) return { valid: false, msg: `Você tem ${idade} anos. A idade mínima permitida é 15 anos.` };
-    if (idade > 59) return { valid: false, msg: `Você tem ${idade} anos. A idade máxima permitida é 59 anos.` };
-    return { valid: true, idade: idade };
+  const validateAge = (val) => { 
+      if(!val || val.length !== 10) return { valid: true, idade: '' };
+      const nasc=new Date(val); const hoje=new Date(); 
+      let idade=hoje.getFullYear()-nasc.getFullYear(); 
+      const m=hoje.getMonth()-nasc.getMonth(); 
+      if(m<0 || (m===0 && hoje.getDate()<nasc.getDate())) idade--; 
+      return { valid: (idade >= 15 && idade <= 59), idade }; 
   };
 
-  // --- HANDLER GERAL ---
   const handleChange = (e) => {
     let { name, value, type, checked } = e.target;
     if (type === 'file') return;
     if (type === 'checkbox') return setFormData(prev => ({ ...prev, [name]: checked }));
-    
-    // Limpa erro visual ao digitar
     if (errors[name]) setErrors(prev => ({ ...prev, [name]: null }));
 
-    // Máscaras automáticas
-    if (name === 'cpf' || name === 'cpfResponsavel') value = value.replace(/\D/g, '').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 14);
-    if (['telefone', 'celular', 'celularRecado'].includes(name)) value = value.replace(/\D/g, '').replace(/^(\d{2})(\d)/g, '($1) $2').replace(/(\d)(\d{4})$/, '$1-$2').slice(0, 15);
-    if (name === 'cep') value = value.replace(/\D/g, '').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 9);
-    if (['rendaFamiliarTotal', 'valorAluguel', 'valorBeneficio'].includes(name)) value = 'R$ ' + (value.replace(/\D/g, '') / 100).toFixed(2).replace('.', ',').replace(/(\d)(?=(\d{3})+(?!\d))/g, '$1.');
+    // Mascaras
+    const m = { cpf: v=>v.replace(/\D/g,'').slice(0,11), tel: v=>v.replace(/\D/g,'').slice(0,11), cep: v=>v.replace(/\D/g,'').slice(0,8) };
+    if (['cpf', 'cpfResponsavel'].includes(name)) value = m.cpf(value).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+    if (['celular', 'telefone', 'celularRecado'].includes(name)) value = m.tel(value).replace(/(\d{2})(\d{5})(\d{4})/, "($1) $2-$3");
+    if (name === 'cep') value = m.cep(value).replace(/(\d{5})(\d{3})/, "$1-$2");
+
+    // Nova Máscara de Dinheiro
+    if (['rendaFamiliarTotal', 'valorAluguel', 'valorBeneficio'].includes(name)) {
+        value = formatCurrency(value);
+    }
 
     if (name === 'dataNascimento') {
         const check = validateAge(value);
-        setFormData(prev => ({ ...prev, [name]: value, idade: check.valid ? check.idade : 'Inválida' }));
-        if(!check.valid) setErrors(prev => ({...prev, dataNascimento: true})); 
-    } else {
-        setFormData(prev => ({ ...prev, [name]: value }));
-    }
+        setFormData(prev => ({...prev, [name]: value, idade: check.idade >= 0 ? check.idade : ''}));
+    } else { setFormData(prev => ({ ...prev, [name]: value })); }
   };
 
-  const checkIsTecnico = () => {
-    const tecnicos = ["Mecânica de Motor Ciclo Otto", "Mecânica de Suspensão, Direção e Freios", "Eletricista Instalador com Automação Residencial", "Comandos Elétricos e CLP"];
-    return tecnicos.includes(formData.nomeCurso) || tecnicos.includes(formData.cursoSecundario);
-  };
+  const checkIsTecnico = () => ["Mecânica de Motor Ciclo Otto", "Mecânica de Suspensão e Freios", "Eletricista Instalador com Automação Residencial", "Comando Elétricos e CLP"].includes(formData.nomeCurso) || ["Mecânica de Motor Ciclo Otto", "Mecânica de Suspensão e Freios", "Eletricista Instalador com Automação Residencial", "Comando Elétricos e CLP"].includes(formData.cursoSecundario);
+  const isValidEmail = (e) => /\S+@\S+\.\S+/.test(e);
 
-  // --- VALIDAÇÃO POR ETAPA ---
   const validateStep = () => {
-    const d = formData;
-    let newErrors = {};
-    let isValid = true;
-    const req = (f) => { if(!d[f]) { newErrors[f] = true; isValid = false; } };
+    const d = formData; let newErr = {}; let isValid = true; const req = (f) => { if(!d[f]) { newErr[f]=true; isValid=false; } };
 
-    if (step === 1) { 
-        req('nomeCurso'); 
-        req('periodo'); 
-        req('nomeCompleto'); 
-    }
-    if (step === 2) { 
-        req('cpf'); req('rg'); req('dataNascimento');
-        if(d.dataNascimento) {
-            const ageCheck = validateAge(d.dataNascimento);
-            if(!ageCheck.valid) { 
-                showModal('error', 'Idade Não Permitida', ageCheck.msg); 
-                newErrors['dataNascimento'] = true; 
-                isValid = false; 
-            }
+    if (step===1) { req('nomeCurso'); req('periodo'); req('nomeCompleto'); }
+    if (step===2) { 
+        req('cpf'); req('rg'); req('dataNascimento'); 
+        const check = validateAge(d.dataNascimento);
+        if(!check.valid && d.dataNascimento.length === 10) {
+             showModal('error', 'Idade Não Permitida', `Você tem ${check.idade} anos. O curso requer idade entre 15 e 59 anos.`);
+             isValid = false; 
         }
     }
-    if (step === 3) { 
-        req('sexo'); req('racaCor'); req('tamanhoCamiseta'); req('tamanhoJaleco'); 
-        if (d.tamanhoJaleco === "Tamanho Especial" && !d.tamanhoJalecoManual) { 
-            newErrors['tamanhoJalecoManual'] = true; isValid = false; 
-        }
-    }
-    if (step === 4) req('celular');
-    if (step === 5) { req('cep'); req('logradouro'); req('numero'); req('bairro'); req('cidade'); }
-    if (step === 6) {
-        if (d.idade && d.idade < 18) {
-            if (!d.responsavelEducando || !d.cpfResponsavel) {
-                showModal('error', 'Menor de 18 Anos', 'Os dados do Responsável são obrigatórios.'); 
-                isValid = false; 
-            }
-        }
-    }
-    if (step === 8) {
-        if (checkIsTecnico()) { 
-            req('tamanhoCalcado'); req('tamanhoLuva'); req('tipoOculos'); 
-            if(!d.tamanhoCalcado || !d.tamanhoLuva) showModal('error','Medidas EPI', 'Medidas de EPI são obrigatórias para cursos técnicos.'); 
-        }
-    }
+    if (step===3) { req('racaCor'); req('nacionalidade'); req('estadoCivil'); }
+    if (step===4) { req('celular'); req('email'); if(!isValidEmail(d.email)){ newErr['email']=true; isValid=false; } }
+    if (step===5) { req('cep'); req('logradouro'); req('numero'); req('bairro'); req('cidade'); }
+    if (step===6) { req('nomeMae'); if(d.idade<18 && (!d.responsavelEducando || !d.cpfResponsavel)) { showModal('error','Menor de Idade','É obrigatório preencher os dados do responsável legal.'); isValid=false; } }
+    if (step===7) req('rendaFamiliarTotal'); 
+    if (step===8) { if(checkIsTecnico() && (!d.tamanhoCalcado || !d.tamanhoLuva || !d.tipoOculos)) { showModal('error','EPI','Para técnicos, EPI é obrigatório.'); isValid=false; } }
 
-    setErrors(newErrors);
-    if (!isValid && Object.keys(newErrors).length > 0 && !modal.isOpen) showModal('error', 'Preencha os Campos', 'Verifique os itens marcados em vermelho.');
-    return isValid;
+    setErrors(newErr); return isValid;
   };
+
+  const handleNext = () => { if(validateStep()) setStep(step + 1); };
 
   const handleSubmit = async () => {
     if (!validateStep()) return;
     setIsSaving(true);
     try {
-        await addDoc(collection(db, "alunos"), { 
-            ...formData, 
-            cursoPrincipal: formData.nomeCurso, 
-            periodoCurso: formData.periodo, 
-            status: "PENDENTE", 
-            dataCriacao: serverTimestamp() 
-        });
-        showModal('success', 'Pré-Matrícula Recebida!', 'Seus dados foram enviados para nossa secretaria.');
-    } catch (e) { 
-        console.log(e);
-        showModal('error', 'Erro ao Salvar', 'Houve uma falha na conexão. Tente novamente.'); 
-    } finally { setIsSaving(false); }
+        await addDoc(collection(db, "alunos"), { ...formData, status: "PENDENTE", dataCriacao: serverTimestamp() });
+        localStorage.removeItem('cedesp_rascunho');
+        showModal('success', 'Pré-Matrícula Recebida!', 'Seus dados foram enviados. A secretaria entrará em contato se for selecionado.');
+    } catch (e) { showModal('error', 'Erro no Envio', 'Verifique sua conexão e tente novamente.'); } finally { setIsSaving(false); }
   };
 
-  const handleModalClose = () => { closeModal(); if (modal.type === 'success') navigate('/'); };
-  const stepTitles = ["", "Curso", "Pessoal", "Perfil", "Contatos", "Endereço", "Família", "Sócio-Econ.", "Saúde", "Confirmação"];
+  const handleModalClose = () => { closeModal(); if(modal.type==='success') navigate('/'); };
+  const stepTitles = ["", "Curso", "Pessoal", "Perfil", "Contatos", "Endereço", "Família", "Sócio-Econ.", "Saúde/EPI", "Finalizar"];
 
   return (
-    <div className="min-h-screen bg-[#F3F4F6] flex flex-col items-center py-8 px-4 font-sans text-gray-800">
+    <div className="min-h-screen bg-[#F0F2F5] flex flex-col items-center justify-center p-4 font-sans text-gray-800">
       
-      {/* --- MODAL DE ALERTA --- */}
-      {modal.isOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm text-center shadow-2xl">
-             <div className={`mx-auto mb-4 w-12 h-12 rounded-full flex items-center justify-center ${modal.type === 'error'?'bg-red-100 text-red-500':'bg-green-100 text-green-500'}`}>{modal.type==='error'?<AlertTriangle/>:<CheckCircle/>}</div>
-             <h3 className="text-lg font-bold mb-2">{modal.title}</h3>
-             <p className="text-sm text-gray-500 mb-5">{modal.message}</p>
-             <button onClick={handleModalClose} className="bg-gray-800 text-white w-full py-3 rounded-xl font-bold text-sm hover:bg-black">OK</button>
-          </div>
-        </div>
-      )}
-
-      {/* --- EDITOR DE FOTO (MODAL) --- */}
+      {/* --- MODAIS DE SUPORTE (Camera, Editor, Mensagens) --- */}
       {editor.isOpen && (
-          <div className="fixed inset-0 z-[80] bg-black flex flex-col items-center justify-center p-4" 
-               onTouchMove={(e) => e.preventDefault()} 
-          >
-              <h3 className="text-white font-bold mb-4 flex items-center gap-2"><Maximize2 size={18}/> Ajuste a Foto</h3>
-              <p className="text-white/60 text-xs mb-4">Use os dedos ou mouse para arrastar e enquadrar.</p>
-              
-              <div className="relative overflow-hidden bg-gray-900 border-2 border-white/20 shadow-2xl" 
-                   style={{ width: '240px', height: '320px', cursor: editor.dragStart ? 'grabbing' : 'grab', touchAction: 'none' }}
-                   onMouseDown={handlePointerDown} onMouseMove={handlePointerMove} onMouseUp={handlePointerUp} onMouseLeave={handlePointerUp}
-                   onTouchStart={handlePointerDown} onTouchMove={handlePointerMove} onTouchEnd={handlePointerUp}
+          <div className="fixed inset-0 z-[80] bg-black flex flex-col items-center justify-center p-4" onTouchMove={e=>e.preventDefault()}>
+              <h3 className="text-white font-bold mb-4 flex gap-2"><Maximize2 size={18}/> Ajustar Foto</h3>
+              <div 
+                className="relative bg-black border-2 border-white/20 shadow-2xl overflow-hidden" style={{ width: '240px', height: '320px', cursor: 'grab' }}
+                onMouseDown={handlePointerDown} onMouseMove={handlePointerMove} onMouseUp={handlePointerUp} onMouseLeave={handlePointerUp}
+                onTouchStart={handlePointerDown} onTouchMove={handlePointerMove} onTouchEnd={handlePointerUp}
               >
-                  {/* Imagem movível */}
-                  {editor.imgSrc && (
-                      <img 
-                          ref={editorImgRef}
-                          src={editor.imgSrc} 
-                          alt="Editando"
-                          draggable={false}
-                          style={{
-                              transform: `translate(-50%, -50%) translate(${editor.pan.x}px, ${editor.pan.y}px) scale(${editor.zoom})`,
-                              transformOrigin: 'center',
-                              position: 'absolute',
-                              top: '50%', left: '50%',
-                              height: '100%', maxWidth: 'none', maxHeight: 'none' 
-                          }}
-                      />
-                  )}
-                  {/* Guias 3x4 */}
-                  <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none opacity-30 z-10">
-                       <div className="border-r border-b border-white"></div><div className="border-r border-b border-white"></div><div className="border-b border-white"></div>
-                       <div className="border-r border-b border-white"></div><div className="border-r border-b border-white"></div><div className="border-b border-white"></div>
-                  </div>
+                 {editor.imgSrc && <img ref={editorImgRef} src={editor.imgSrc} style={{transform: `translate(-50%, -50%) translate(${editor.pan.x}px, ${editor.pan.y}px) scale(${editor.zoom})`, transformOrigin: 'center', position: 'absolute', top:'50%', left:'50%'}} draggable={false}/>}
+                 <div className="absolute inset-0 border-white/30 border-2 pointer-events-none grid grid-cols-2 grid-rows-2"></div>
               </div>
-              
-              <div className="w-full max-w-[240px] mt-6 mb-4">
-                  <div className="flex justify-between text-white text-xs font-bold mb-2">
-                      <span className="flex items-center gap-1"><ZoomIn size={14}/> Zoom</span>
-                      <span>{Math.round(editor.zoom * 100)}%</span>
-                  </div>
-                  <input type="range" min="1" max="3" step="0.1" value={editor.zoom} onChange={(e) => setEditor({...editor, zoom: parseFloat(e.target.value)})} className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-[#b26590]" />
-              </div>
-
-              <div className="flex gap-4 w-full max-w-[240px]">
-                  <button onClick={closeEditor} className="flex-1 py-3 bg-gray-800 text-white rounded-xl font-bold text-xs uppercase">Cancelar</button>
-                  <button onClick={saveEditedPhoto} className="flex-1 py-3 bg-white text-black rounded-xl font-bold text-xs uppercase shadow-lg">Confirmar</button>
-              </div>
+              <div className="w-64 mt-6 flex gap-2 items-center text-white text-xs"><ZoomIn size={14}/><input type="range" min="1" max="3" step="0.1" value={editor.zoom} onChange={e=>setEditor({...editor, zoom:parseFloat(e.target.value)})} className="w-full h-1 bg-gray-600 rounded-lg appearance-none cursor-pointer accent-[#b26590]" /></div>
+              <div className="flex gap-4 mt-6 w-64"><button onClick={closeEditor} className="flex-1 py-3 bg-gray-800 text-white rounded-xl font-bold text-xs">CANCELAR</button><button onClick={saveEditedPhoto} className="flex-1 py-3 bg-white text-black rounded-xl font-bold text-xs">CONFIRMAR</button></div>
           </div>
       )}
 
-      {/* --- CÂMERA FULLSCREEN --- */}
       {isCameraOpen && !editor.isOpen && (
-         <div className="fixed inset-0 bg-black z-60 flex flex-col items-center justify-center p-4">
-            <h3 className="text-white font-bold mb-6">Centralize seu Rosto</h3>
-            <div className="relative w-full max-w-sm aspect-[3/4] bg-gray-900 rounded-2xl overflow-hidden shadow-2xl border-2 border-white/20">
-                <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover transform -scale-x-100"></video>
-            </div>
-            <div className="flex gap-4 mt-8 w-full max-w-sm">
-                <button onClick={stopCamera} className="flex-1 py-4 rounded-xl bg-gray-800 text-white font-bold uppercase tracking-wider text-xs">Cancelar</button>
-                <button onClick={capturePhoto} className="flex-1 py-4 rounded-xl bg-white text-black font-black uppercase tracking-wider text-xs flex items-center justify-center gap-2">Capturar <Camera size={16}/></button>
-            </div>
-         </div>
+          <div className="fixed inset-0 z-[70] bg-black flex flex-col items-center justify-center">
+              <div className="relative w-full max-w-sm aspect-[3/4] bg-black rounded-xl overflow-hidden border border-white/20"><video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover transform -scale-x-100"></video></div>
+              <div className="absolute bottom-10 flex gap-4"><button onClick={stopCamera} className="p-4 rounded-full bg-white/20 text-white"><X/></button><button onClick={capturePhoto} className="p-4 rounded-full bg-white text-[#b26590] shadow-lg"><Camera size={32}/></button></div>
+          </div>
       )}
 
-      {/* --- CARD PRINCIPAL --- */}
-      <div className="w-full max-w-2xl bg-white p-6 md:p-10 rounded-[32px] shadow-lg border border-white/60 relative flex flex-col h-auto mb-10 animate-fadeIn">
-        <div className="mb-6">
-            <div className="flex justify-between items-center mb-4">
-                <span className="text-[10px] font-black tracking-widest text-[#b26590] uppercase bg-[#b26590]/10 px-3 py-1.5 rounded-full">Etapa {step}/{totalSteps}</span>
-                <div className="hidden sm:block w-40 h-1.5 bg-gray-100 rounded-full"><div className="bg-[#b26590] h-full rounded-full transition-all duration-500" style={{width: `${(step/totalSteps)*100}%`}}></div></div>
-            </div>
-            <h1 className="text-2xl md:text-3xl font-extrabold text-[#111827]">{stepTitles[step]}</h1>
-        </div>
+      {modal.isOpen && (<div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"><div className="bg-white rounded-2xl p-6 w-full max-w-xs text-center shadow-xl"><div className={`mx-auto mb-3 w-12 h-12 rounded-full flex items-center justify-center ${modal.type==='error'?'bg-red-100 text-red-500':'bg-green-100 text-green-500'}`}>{modal.type==='error'?<AlertTriangle/>:<CheckCircle/>}</div><h3 className="text-lg font-bold mb-1">{modal.title}</h3><p className="text-gray-500 text-xs mb-4">{modal.message}</p><button onClick={handleModalClose} className="bg-[#1f2937] text-white w-full py-3 rounded-xl font-bold text-xs">ENTENDI</button></div></div>)}
 
-        <div className="space-y-6">
-          
-          {/* === ETAPA 1: CURSO & FOTO === */}
-          {step === 1 && (
-            <div className="space-y-8 animate-fadeIn">
-               {/* Cartão do Curso - Com input Branco (CORRIGIDO) */}
-               <div className="bg-[#b26590] p-6 rounded-3xl text-white shadow-xl shadow-pink-900/10">
-                  <label className="text-xs font-bold text-white/80 uppercase mb-2 block tracking-widest">Selecione o Curso Principal</label>
-                  {/* FIX DO SELECT: Fundo Branco, Texto Escuro */}
-                  <div className="relative">
-                      <select 
-                        name="nomeCurso" 
-                        value={formData.nomeCurso} 
-                        onChange={handleChange} 
-                        className={`w-full p-4 rounded-xl text-sm font-bold outline-none appearance-none cursor-pointer border-0 bg-white text-gray-900 shadow-md ${errors.nomeCurso ? 'border-2 border-red-300' : ''}`}
-                      >
-                          <option value="">Clique para selecionar...</option>
-                          {cursosDisponiveis.map(o=><option key={o} value={o} className="text-gray-900">{o}</option>)}
-                      </select>
-                      <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-gray-500"><ChevronDown size={18}/></div>
-                  </div>
+      {/* --- FORMULÁRIO PRINCIPAL --- */}
+      <div className="w-full max-w-xl bg-white p-6 md:p-8 rounded-[32px] shadow-xl border border-white/50 relative flex flex-col h-[85vh] md:h-auto md:max-h-[850px]">
+         
+         {/* HEADER STEPS */}
+         <div className="mb-4 shrink-0 flex justify-between items-center"><span className="text-[10px] font-black tracking-[0.2em] text-[#b26590] uppercase bg-[#b26590]/10 px-3 py-1 rounded-full">Passo {step}/{totalSteps}</span><div className="w-24 h-1.5 bg-gray-100 rounded-full"><div className="bg-gradient-to-r from-[#b26590] to-[#e67a41] h-full rounded-full transition-all duration-500" style={{width: `${(step/totalSteps)*100}%`}}></div></div></div>
+         <h1 className="text-2xl font-extrabold text-[#111827] mb-2">{stepTitles[step]}</h1>
 
-                  <div className="mt-6">
-                     <label className="text-xs font-bold text-white/80 uppercase mb-2 block tracking-widest">Turno de Preferência</label>
-                     <div className="flex gap-3">
-                        {["Manhã", "Tarde"].map(t => (
-                            <button key={t} onClick={()=>setFormData({...formData, periodo: t})} className={`flex-1 py-3 rounded-xl text-sm font-bold border-2 transition-all ${formData.periodo===t ? 'bg-white text-[#b26590] border-white shadow-md' : 'border-white/30 text-white/70 hover:bg-white/10'}`}>
-                                {t}
-                            </button>
-                        ))}
-                     </div>
-                  </div>
-               </div>
+         <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-5 pb-2">
+            
+            {/* PASSO 1: CURSOS (Opções 1 e 2 juntas) */}
+            {step===1 && (
+                <div className="space-y-6 animate-fadeIn">
+                    <div className="bg-[#b26590] p-6 rounded-3xl text-white shadow-xl relative overflow-hidden">
+                        <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -translate-y-10 translate-x-10 pointer-events-none"></div>
+                        <label className="text-xs font-bold text-white/80 uppercase block mb-1 tracking-wide">1ª Opção (Prioridade)</label>
+                        <SelectGroup name="nomeCurso" value={formData.nomeCurso} onChange={handleChange} options={cursosDisponiveis} isDark error={errors.nomeCurso} />
+                        
+                        <div className="mt-5 border-t border-white/20 pt-4">
+                           <label className="text-[10px] font-black text-white/60 uppercase block mb-1 tracking-wide">2ª Opção (Caso não tenha vaga)</label>
+                           <SelectGroup name="cursoSecundario" value={formData.cursoSecundario} onChange={handleChange} options={cursosDisponiveis.filter(c => c !== formData.nomeCurso)} isDark />
+                        </div>
 
-               {/* Área da Foto - Nova Funcionalidade */}
-               <div className="border-2 border-dashed border-gray-200 rounded-3xl p-6 flex flex-col items-center bg-gray-50/50 hover:bg-gray-50 transition-colors">
-                  <div className="text-sm font-bold text-gray-500 uppercase tracking-widest mb-4">Sua Foto de Perfil (3x4)</div>
-                  {formData.fotoPerfil ? (
-                      <div className="relative group animate-fadeIn">
-                          <img src={formData.fotoPerfil} className="w-32 h-40 object-cover border-4 border-white shadow-md rounded-2xl mb-3" alt="Perfil" />
-                          <button onClick={() => setFormData({...formData, fotoPerfil: ''})} className="absolute -bottom-2 -right-2 bg-red-500 text-white p-2 rounded-full shadow-lg hover:bg-red-600 transition-colors"><Trash2 size={16}/></button>
-                      </div>
-                  ) : (
-                      <div className="flex flex-col w-full sm:flex-row gap-3">
-                          <button onClick={startCamera} className="flex-1 py-3 bg-[#e67a41] text-white rounded-xl font-bold text-sm shadow-md hover:bg-[#cf6d39] flex items-center justify-center gap-2 transition-transform active:scale-95">
-                              <Camera size={18}/> Tirar Agora
-                          </button>
-                          <label className="flex-1 py-3 bg-white border border-gray-200 text-gray-600 rounded-xl font-bold text-sm shadow-sm cursor-pointer flex items-center justify-center gap-2 hover:bg-gray-100 transition-colors">
-                              <Upload size={18}/> Enviar Arquivo
-                              <input type="file" onChange={handlePhotoUpload} accept="image/*" className="hidden" />
-                          </label>
-                      </div>
-                  )}
-                  {!formData.fotoPerfil && <p className="text-[10px] text-gray-400 mt-2 font-medium">Use foto clara e sem acessórios.</p>}
-               </div>
-               
-               <InputGroup label="Seu Nome Completo (Sem abreviar)" name="nomeCompleto" value={formData.nomeCompleto} onChange={handleChange} error={errors.nomeCompleto} autoFocus />
-            </div>
-          )}
-
-          {/* === ETAPA 2: DADOS PESSOAIS === */}
-          {step === 2 && (
-            <div className="space-y-5 animate-fadeIn">
-               <div className="grid grid-cols-2 gap-4">
-                   <InputGroup label="CPF" name="cpf" value={formData.cpf} onChange={handleChange} maxLength={14} error={errors.cpf} />
-                   <InputGroup label="RG" name="rg" value={formData.rg} onChange={handleChange} error={errors.rg} />
-               </div>
-               <div className="grid grid-cols-2 gap-4">
-                   <InputGroup label="Orgão Exp." name="orgaoExpeditor" value={formData.orgaoExpeditor} onChange={handleChange} placeholder="Ex: SSP"/>
-                   <SelectGroup label="UF RG" name="ufRg" value={formData.ufRg} onChange={handleChange} options={listaUfs} />
-               </div>
-               <div className="grid grid-cols-[1.5fr_1fr] gap-4 bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                   <InputGroup type="date" label="Data Nascimento" name="dataNascimento" value={formData.dataNascimento} onChange={handleChange} error={errors.dataNascimento} />
-                   <div>
-                       <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1 block">Idade</label>
-                       <div className={`w-full py-4 text-center rounded-2xl font-bold text-sm border-2 ${errors.dataNascimento ? 'bg-red-50 text-red-500 border-red-100' : 'bg-white text-gray-600 border-gray-200'}`}>
-                           {formData.idade || '-'}
-                       </div>
-                   </div>
-               </div>
-               <InputGroup label="Naturalidade (Cidade onde nasceu)" name="naturalidade" value={formData.naturalidade} onChange={handleChange} list="cidadesSP" />
-               <datalist id="cidadesSP">{cidadesPrincipais.map(c=><option key={c} value={c}/>)}</datalist>
-               <div className="grid grid-cols-2 gap-4">
-                   <SelectGroup label="UF Nasc." name="estadoNascimento" value={formData.estadoNascimento} onChange={handleChange} options={listaUfs} />
-                   <InputGroup label="NIS (Se possuir)" name="nis" value={formData.nis} onChange={handleChange} />
-               </div>
-            </div>
-          )}
-
-          {/* === ETAPA 3: PERFIL === */}
-          {step === 3 && (
-            <div className="space-y-5 animate-fadeIn">
-                <div className="grid grid-cols-2 gap-4">
-                    <SelectGroup label="Gênero" name="sexo" value={formData.sexo} onChange={handleChange} options={["Masculino", "Feminino"]} error={errors.sexo} />
-                    <SelectGroup label="Raça/Cor" name="racaCor" value={formData.racaCor} onChange={handleChange} options={["Branca", "Preta", "Parda", "Amarela", "Indígena"]} error={errors.racaCor} />
-                </div>
-                <SelectGroup label="Nacionalidade" name="nacionalidade" value={formData.nacionalidade} onChange={handleChange} options={["Brasileira", "Outra"]} />
-                <SelectGroup label="Estado Civil" name="estadoCivil" value={formData.estadoCivil} onChange={handleChange} options={["Solteiro(a)", "Casado(a)", "Divorciado(a)", "Viúvo(a)", "União Estável"]} />
-                
-                <div className="border-t border-gray-100 pt-4 mt-2">
-                    <SelectGroup label="Tem Filhos?" name="temFilhos" value={formData.temFilhos} onChange={handleChange} options={["Não", "Sim"]} />
-                    {formData.temFilhos === 'Sim' && <div className="mt-3"><SelectGroup label="Quantos?" name="quantosFilhos" value={formData.quantosFilhos} onChange={handleChange} options={qtdOpcoes} /></div>}
-                </div>
-                
-                <div className="bg-[#fffbf0] p-5 rounded-2xl border border-[#fde68a] mt-2">
-                    <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest mb-3">Medidas do Uniforme</p>
-                    <div className="grid grid-cols-2 gap-4">
-                        <SelectGroup label="Tam. Camiseta" name="tamanhoCamiseta" value={formData.tamanhoCamiseta} onChange={handleChange} options={tamanhosRoupa} error={errors.tamanhoCamiseta} />
-                        <SelectGroup label="Tam. Jaleco" name="tamanhoJaleco" value={formData.tamanhoJaleco} onChange={handleChange} options={tamanhosJalecoList} error={errors.tamanhoJaleco} />
+                        <div className="mt-5"><label className="text-xs font-bold text-white/80 uppercase block mb-2 tracking-wide">Turno de Preferência</label><div className="flex gap-3">{["Manhã","Tarde"].map(t=><button key={t} onClick={()=>setFormData({...formData,periodo:t})} className={`flex-1 py-3 rounded-xl text-xs font-bold border transition-all ${formData.periodo===t?'bg-white text-[#b26590] shadow-md':'border-white/30 text-white/60 hover:bg-white/10'}`}>{t}</button>)}</div></div>
                     </div>
-                    {formData.tamanhoJaleco === 'Tamanho Especial' && (
-                        <div className="mt-3">
-                            <InputGroup label="Especifique o Tamanho" name="tamanhoJalecoManual" value={formData.tamanhoJalecoManual} onChange={handleChange} placeholder="Ex: 58..." error={errors.tamanhoJalecoManual}/>
+
+                    <div className="border-2 border-dashed border-gray-200 rounded-3xl p-6 text-center bg-gray-50/30">
+                        {formData.fotoPerfil ? (
+                            <div className="flex flex-col items-center"><img src={formData.fotoPerfil} className="w-24 h-24 object-cover border-4 border-white shadow-md rounded-2xl mb-3 transform rotate-2"/><button onClick={removePhoto} className="text-red-500 text-xs font-bold flex items-center gap-1 hover:bg-red-50 px-3 py-1.5 rounded-full transition-colors"><Trash2 size={12}/> Remover Foto</button></div>
+                        ) : (
+                             <div className="flex flex-col sm:flex-row gap-2">
+                                 <button onClick={startCamera} className="flex-1 bg-[#e67a41] text-white py-3 rounded-xl text-xs font-bold shadow-md flex justify-center gap-2 hover:bg-[#d56b35] transition-colors"><Camera size={18}/> Tirar Foto</button>
+                                 <label className="flex-1 bg-white border border-gray-300 text-gray-600 py-3 rounded-xl text-xs font-bold cursor-pointer hover:bg-gray-50 flex items-center justify-center gap-2 transition-colors"><Upload size={18}/> Galeria <input type="file" onChange={handlePhotoUpload} accept="image/*" className="hidden"/></label>
+                             </div>
+                        )}
+                        <p className="text-[9px] text-gray-400 mt-2 font-medium">Foto de rosto obrigatória. Use fundo claro.</p>
+                    </div>
+                    <InputGroup label="Seu Nome Completo" name="nomeCompleto" value={formData.nomeCompleto} onChange={handleChange} maxLength={80} error={errors.nomeCompleto} autoFocus />
+                </div>
+            )}
+
+            {/* PASSO 2: DADOS PESSOAIS */}
+            {step===2 && (
+                <div className="space-y-5 animate-fadeIn">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <InputGroup label="CPF (Números)" name="cpf" value={formData.cpf} onChange={handleChange} maxLength={14} error={errors.cpf} />
+                        <InputGroup label="RG / RNE" name="rg" value={formData.rg} onChange={handleChange} maxLength={14} error={errors.rg} />
+                    </div>
+                    <div className="bg-orange-50/50 p-4 rounded-2xl border border-orange-100 flex gap-4 items-end">
+                         <div className="flex-1"><InputGroup type="date" label="Data de Nascimento" name="dataNascimento" value={formData.dataNascimento} onChange={handleChange} error={errors.dataNascimento} className="mb-0" /></div>
+                         <div className="w-24 text-center shrink-0 mb-1"><label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">Idade</label><div className="bg-white py-3.5 border rounded-xl text-center font-bold text-gray-600 text-sm shadow-sm">{formData.idade ? `${formData.idade} anos` : '-'}</div></div>
+                    </div>
+                    <InputGroup label="Naturalidade (Cidade Nasc.)" name="naturalidade" value={formData.naturalidade} onChange={handleChange} maxLength={40} />
+                    <div className="grid grid-cols-2 gap-4">
+                        <SelectGroup label="Estado Nasc." name="estadoNascimento" value={formData.estadoNascimento} onChange={handleChange} options={listaUfs} />
+                        <InputGroup label="NIS (Opcional)" name="nis" value={formData.nis} onChange={handleChange} maxLength={11}/>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                        <InputGroup label="Órgão Exp (SSP)" name="orgaoExpeditor" value={formData.orgaoExpeditor} onChange={handleChange} maxLength={10} placeholder="Ex: SSP" />
+                        <SelectGroup label="UF RG" name="ufRg" value={formData.ufRg} onChange={handleChange} options={listaUfs} />
+                    </div>
+                </div>
+            )}
+
+            {/* PASSO 3: PERFIL & ESTADO CIVIL */}
+            {step===3 && ( 
+                <div className="space-y-5 animate-fadeIn">
+                    <div className="grid grid-cols-2 gap-4">
+                        <SelectGroup label="Gênero" name="sexo" value={formData.sexo} onChange={handleChange} options={["Masculino","Feminino","Outro"]} error={errors.sexo} />
+                        <SelectGroup label="Cor/Raça" name="racaCor" value={formData.racaCor} onChange={handleChange} options={["Branca","Preta","Parda","Amarela","Indígena"]} error={errors.racaCor} />
+                    </div>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                         <SelectGroup label="Estado Civil" name="estadoCivil" value={formData.estadoCivil} onChange={handleChange} options={["Solteiro(a)", "Casado(a)", "Divorciado(a)", "Viúvo(a)", "União Estável", "Outro"]} error={errors.estadoCivil} />
+                         <SelectGroup label="Nacionalidade" name="nacionalidade" value={formData.nacionalidade} onChange={handleChange} options={["Brasileira","Estrangeira"]} />
+                    </div>
+
+                    <div className="border-t border-gray-100 pt-4">
+                        <p className="text-[10px] font-extrabold uppercase text-gray-400 mb-2">Filiação e Família</p>
+                        <div className="grid grid-cols-2 gap-4">
+                             <SelectGroup label="Possui Filhos?" name="temFilhos" value={formData.temFilhos} onChange={handleChange} options={["Não","Sim"]} />
+                             <SelectGroup label="Quantos?" name="quantosFilhos" value={formData.quantosFilhos} onChange={handleChange} options={qtdOpcoes} disabled={formData.temFilhos !== 'Sim'} />
+                        </div>
+                    </div>
+
+                    {/* MEDIDAS JALECO */}
+                    <div className="bg-[#FFFBF0] p-5 rounded-2xl mt-2 border border-[#F5E6CA]">
+                        <p className="text-[10px] font-black text-amber-600 uppercase mb-3 flex items-center gap-1"><Maximize2 size={10}/> Medida para Uniforme</p>
+                        <div className="grid grid-cols-[2fr_1fr] gap-4">
+                             <SelectGroup label="Tamanho Camiseta" name="tamanhoJaleco" value={formData.tamanhoJaleco} onChange={handleChange} options={tamanhosJalecoList} error={errors.tamanhoJaleco} />
+                             {formData.tamanhoJaleco==='Tamanho Especial'&& <InputGroup label="cm" name="tamanhoJalecoManual" value={formData.tamanhoJalecoManual} onChange={handleChange} maxLength={4} />}
+                        </div>
+                    </div>
+                </div> 
+            )}
+            
+            {/* PASSO 4: CONTATOS */}
+            {step===4 && ( 
+                <div className="space-y-5 animate-fadeIn">
+                    <InputGroup type="tel" label="WhatsApp *" name="celular" value={formData.celular} onChange={handleChange} maxLength={15} error={errors.celular} placeholder="(11) 90000-0000" />
+                    <InputGroup type="email" label="E-mail *" name="email" value={formData.email} onChange={handleChange} maxLength={60} error={errors.email} placeholder="nome@email.com" />
+                    <div className="bg-gray-50 p-5 rounded-2xl border border-gray-100 space-y-4">
+                        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Contato Recado (Emergência)</p>
+                        <InputGroup label="Falar com (Nome)" name="recadoCom" value={formData.recadoCom} onChange={handleChange} maxLength={40} />
+                        <InputGroup label="Telefone Recado" name="celularRecado" value={formData.celularRecado} onChange={handleChange} maxLength={15} />
+                    </div>
+                </div> 
+            )}
+            
+            {/* PASSO 5: ENDEREÇO */}
+            {step===5 && ( 
+                <div className="space-y-5 animate-fadeIn">
+                    <div className="flex gap-3 items-end">
+                        <InputGroup label="CEP *" name="cep" value={formData.cep} onChange={handleChange} maxLength={9} onBlur={checkCEP} error={errors.cep} />
+                        {loadingCep && <span className="text-xs text-[#b26590] font-bold animate-pulse mb-5">Buscando...</span>}
+                    </div>
+                    <InputGroup label="Endereço (Rua/Av) *" name="logradouro" value={formData.logradouro} onChange={handleChange} maxLength={80} error={errors.logradouro} />
+                    <div className="grid grid-cols-[1fr_2fr] gap-4">
+                        <InputGroup label="Nº *" name="numero" value={formData.numero} onChange={handleChange} maxLength={8} error={errors.numero} />
+                        <InputGroup label="Bairro *" name="bairro" value={formData.bairro} onChange={handleChange} maxLength={40} error={errors.bairro} />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                        <InputGroup label="Compl." name="complemento" value={formData.complemento} onChange={handleChange} maxLength={30} placeholder="Bloco, Casa 2" />
+                        <SelectGroup label="UF" name="ufEndereco" value={formData.ufEndereco} onChange={handleChange} options={listaUfs} />
+                    </div>
+                    <InputGroup label="Cidade *" name="cidade" value={formData.cidade} onChange={handleChange} maxLength={40} error={errors.cidade} />
+                </div> 
+            )}
+            
+            {/* PASSO 6: FILIAÇÃO */}
+            {step===6 && ( 
+                <div className="space-y-5 animate-fadeIn">
+                    <InputGroup label="Nome Completo da Mãe *" name="nomeMae" value={formData.nomeMae} onChange={handleChange} maxLength={80} error={errors.nomeMae} />
+                    <InputGroup label="Nome Completo do Pai" name="nomePai" value={formData.nomePai} onChange={handleChange} maxLength={80} placeholder="Opcional" />
+                    
+                    <div className={`border p-5 rounded-2xl mt-4 transition-colors ${formData.idade && formData.idade < 18 ? 'bg-red-50 border-red-200' : 'bg-gray-50 border-gray-100'}`}>
+                        {formData.idade && formData.idade < 18 ? <p className="text-red-500 text-xs font-black uppercase mb-3 flex items-center gap-1"><AlertTriangle size={12}/> Menor de idade: Responsável Obrigatório</p> : <p className="text-gray-400 text-xs font-black uppercase mb-3">Responsável Legal (Caso não seja Pai/Mãe)</p>}
+                        
+                        <InputGroup label="Nome do Responsável" name="responsavelEducando" value={formData.responsavelEducando} onChange={handleChange} maxLength={80} error={errors.responsavelEducando} />
+                        <div className="grid grid-cols-2 gap-4 mt-3">
+                             <InputGroup label="CPF Responsável" name="cpfResponsavel" value={formData.cpfResponsavel} onChange={handleChange} maxLength={14} error={errors.cpfResponsavel} />
+                             <InputGroup label="Grau Parentesco" name="grauParentesco" value={formData.grauParentesco} onChange={handleChange} maxLength={20} placeholder="Ex: Avó" />
+                        </div>
+                    </div>
+                </div> 
+            )}
+            
+            {/* PASSO 7: SOCIOECONOMICO (Com mascara de R$) */}
+            {step===7 && ( 
+                <div className="space-y-5 animate-fadeIn">
+                    <div className="grid grid-cols-2 gap-4">
+                        <SelectGroup label="Pessoas Casa" name="qtdPessoasCasa" value={formData.qtdPessoasCasa} onChange={handleChange} options={qtdOpcoes} />
+                        <SelectGroup label="Nº Cômodos" name="qtdComodos" value={formData.qtdComodos} onChange={handleChange} options={qtdOpcoes} />
+                    </div>
+                    <div className="grid grid-cols-[2fr_1fr] gap-4">
+                        <SelectGroup label="Tipo de Moradia" name="tipoMoradia" value={formData.tipoMoradia} onChange={handleChange} options={["Própria","Aluguel","Cedida","Invadida","Abrigo"]} />
+                        {formData.tipoMoradia==='Aluguel' && <InputGroup label="Valor" name="valorAluguel" value={formData.valorAluguel} onChange={handleChange} placeholder="R$ 0,00" />}
+                    </div>
+
+                    <div className="border-t border-b py-4 my-2 border-gray-100 space-y-4">
+                        <div className="grid grid-cols-2 gap-4">
+                            <SelectGroup label="Trabalha Hoje?" name="trabalhoFormal" value={formData.trabalhoFormal} onChange={handleChange} options={["Não", "Sim (CLT)", "Sim (Informal/Bico)", "Autônomo"]} />
+                            <InputGroup label="Profissão / Ocupação" name="ocupacaoAtual" value={formData.ocupacaoAtual} onChange={handleChange} maxLength={40} disabled={!formData.trabalhoFormal || formData.trabalhoFormal === 'Não'} />
+                        </div>
+                        <InputGroup label="Renda Familiar Total *" name="rendaFamiliarTotal" value={formData.rendaFamiliarTotal} onChange={handleChange} error={errors.rendaFamiliarTotal} placeholder="R$ 0,00" />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                         <SelectGroup label="Recebe Benefício?" name="possuiBeneficio" value={formData.possuiBeneficio} onChange={handleChange} options={["Não","Sim (Bolsa Família)", "Sim (BPC/Loas)", "Outro"]} />
+                         {formData.possuiBeneficio?.includes('Sim') && <InputGroup label="Qual / Valor?" name="nomeBeneficio" value={formData.nomeBeneficio} onChange={handleChange} maxLength={30} />}
+                    </div>
+                    
+                    <div className="mt-2 bg-blue-50/50 p-4 rounded-xl border border-blue-100">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <SelectGroup label="Escolaridade" name="escolaridadeNivel" value={formData.escolaridadeNivel} onChange={handleChange} options={["Fundam. Incompleto", "Fundam. Completo", "Médio Incompleto", "Médio Completo", "Superior"]} />
+                            <SelectGroup label="Estuda Hoje?" name="tipoEscola" value={formData.tipoEscola} onChange={handleChange} options={["Não", "Sim (Pública)", "Sim (Particular)"]} />
+                        </div>
+                    </div>
+                </div> 
+            )}
+            
+            {/* PASSO 8: SAUDE E EPI (Sem a opção de curso, que foi pro inicio) */}
+            {step===8 && ( 
+                <div className="space-y-6 animate-fadeIn">
+                    
+                    {checkIsTecnico() && (
+                        <div className="bg-amber-50 border-l-4 border-amber-400 p-5 rounded-r-xl shadow-sm animate-pulse-once">
+                            <p className="text-xs font-black text-amber-800 uppercase mb-4 flex items-center gap-2"><AlertTriangle size={14}/> Medidas de EPI (Obrigatório para Técnicos)</p>
+                            <div className="grid grid-cols-2 gap-4">
+                                <SelectGroup label="Nº Bota (Calçado)" name="tamanhoCalcado" value={formData.tamanhoCalcado} onChange={handleChange} options={tamanhosCalcado} error={errors.tamanhoCalcado} />
+                                <SelectGroup label="Tamanho Luva" name="tamanhoLuva" value={formData.tamanhoLuva} onChange={handleChange} options={tamanhosLuva} error={errors.tamanhoLuva} />
+                            </div>
+                            <div className="mt-3">
+                                <SelectGroup label="Usa Óculos?" name="tipoOculos" value={formData.tipoOculos} onChange={handleChange} options={["Não uso","Sim (Grau)","Sim (Descanso/Escuro)"]} error={errors.tipoOculos} />
+                            </div>
                         </div>
                     )}
-                </div>
-            </div>
-          )}
 
-          {/* === ETAPA 4: CONTATO === */}
-          {step === 4 && (
-             <div className="space-y-5 animate-fadeIn">
-                 <InputGroup type="tel" label="Celular Principal (WhatsApp)*" name="celular" value={formData.celular} onChange={handleChange} placeholder="(11) 9..." error={errors.celular} />
-                 <InputGroup type="email" label="Seu Melhor E-mail" name="email" value={formData.email} onChange={handleChange} />
-                 <div className="h-px bg-gray-100 my-2"></div>
-                 <InputGroup label="Telefone de Recado" name="celularRecado" value={formData.celularRecado} onChange={handleChange} />
-                 <InputGroup label="Falar com quem? (Recado)" name="recadoCom" value={formData.recadoCom} onChange={handleChange} />
-             </div>
-          )}
-
-          {/* === ETAPA 5: ENDEREÇO === */}
-          {step === 5 && (
-            <div className="space-y-5 animate-fadeIn">
-                <InputGroup label="CEP" name="cep" value={formData.cep} onChange={handleChange} maxLength={9} error={errors.cep} />
-                <InputGroup label="Endereço (Rua/Av.)" name="logradouro" value={formData.logradouro} onChange={handleChange} error={errors.logradouro} />
-                <div className="grid grid-cols-[1fr_2fr] gap-3">
-                    <InputGroup label="Nº" name="numero" value={formData.numero} onChange={handleChange} error={errors.numero} />
-                    <InputGroup label="Bairro" name="bairro" value={formData.bairro} onChange={handleChange} error={errors.bairro} />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                    <InputGroup label="Complemento" name="complemento" value={formData.complemento} onChange={handleChange} placeholder="Apto..." />
-                    <SelectGroup label="UF" name="ufEndereco" value={formData.ufEndereco} onChange={handleChange} options={listaUfs} />
-                </div>
-                <InputGroup label="Cidade" name="cidade" value={formData.cidade} onChange={handleChange} error={errors.cidade} />
-            </div>
-          )}
-
-          {/* === ETAPA 6: FAMÍLIA === */}
-          {step === 6 && (
-            <div className="space-y-5 animate-fadeIn">
-                <h3 className="font-bold text-gray-700 text-sm uppercase border-b pb-2">Filiação</h3>
-                <InputGroup label="Nome da Mãe" name="nomeMae" value={formData.nomeMae} onChange={handleChange} error={errors.nomeMae} />
-                <InputGroup label="Nome do Pai" name="nomePai" value={formData.nomePai} onChange={handleChange} placeholder="Opcional" />
-                
-                <div className="bg-gray-50 border border-gray-200 p-5 rounded-3xl mt-2">
-                    <div className="flex items-center gap-2 mb-3">
-                        <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                        <p className="text-xs font-bold text-gray-600 uppercase tracking-widest">Responsável (Se menor de 18)</p>
+                    <div className="space-y-4 pt-2">
+                       <div className="grid grid-cols-2 gap-4">
+                           <SelectGroup label="Deficiência?" name="deficiencia" value={formData.deficiencia} onChange={handleChange} options={["Não","Sim"]} />
+                           <SelectGroup label="Alergia?" name="temAlergia" value={formData.temAlergia} onChange={handleChange} options={["Não","Sim"]} />
+                       </div>
+                       
+                       {formData.deficiencia==='Sim' && <InputGroup label="Qual deficiência?" name="qualDeficiencia" value={formData.qualDeficiencia} onChange={handleChange} autoFocus maxLength={50} />}
+                       {formData.temAlergia==='Sim' && <InputGroup label="Alergia a quê?" name="alergia" value={formData.alergia} onChange={handleChange} autoFocus maxLength={50} />}
+                       
+                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                           <InputGroup label="Problema de Saúde?" name="problemaSaude" value={formData.problemaSaude} onChange={handleChange} maxLength={60} />
+                           <InputGroup label="Remédio Controlado?" name="tratamentoMedico" value={formData.tratamentoMedico} onChange={handleChange} maxLength={60} />
+                       </div>
+                       
+                       <div className="grid grid-cols-2 gap-4">
+                            <SelectGroup label="Vacinas em dia?" name="vacinacaoEmDia" value={formData.vacinacaoEmDia} onChange={handleChange} options={["Sim","Não","Não sei"]} />
+                            <InputGroup label="UBS Referência" name="ubsReferencia" value={formData.ubsReferencia} onChange={handleChange} maxLength={40} />
+                       </div>
                     </div>
-                    <InputGroup label="Nome do Responsável" name="responsavelEducando" value={formData.responsavelEducando} onChange={handleChange} />
-                    <div className="grid grid-cols-2 gap-3 mt-3">
-                        <InputGroup label="CPF Responsável" name="cpfResponsavel" value={formData.cpfResponsavel} onChange={handleChange} maxLength={14} />
-                        <InputGroup label="Parentesco" name="grauParentesco" value={formData.grauParentesco} onChange={handleChange} placeholder="Mãe, Pai..." />
+                </div> 
+            )}
+
+            {/* PASSO 9: FINALIZAR */}
+            {step===9 && ( 
+                <div className="space-y-8 text-center pt-8 animate-fadeIn">
+                    <div className="w-24 h-24 bg-green-50 rounded-full flex items-center justify-center mx-auto mb-2 text-green-500 border-4 border-green-100 shadow-sm"><CheckCircle size={48} /></div>
+                    <div>
+                        <h2 className="text-2xl font-extrabold text-gray-800">Finalizar Pré-Inscrição</h2>
+                        <p className="text-gray-500 text-sm mt-1">Ao enviar, seus dados serão analisados.</p>
                     </div>
-                </div>
-            </div>
-          )}
 
-          {/* === ETAPA 7: SÓCIO-ECONÔMICO === */}
-          {step === 7 && (
-            <div className="space-y-5 animate-fadeIn">
-                <div className="grid grid-cols-2 gap-4">
-                    <SelectGroup label="Pessoas na casa" name="qtdPessoasCasa" value={formData.qtdPessoasCasa} onChange={handleChange} options={qtdOpcoes} />
-                    <SelectGroup label="Cômodos" name="qtdComodos" value={formData.qtdComodos} onChange={handleChange} options={qtdOpcoes} />
-                </div>
-                <SelectGroup label="Tipo Moradia" name="tipoMoradia" value={formData.tipoMoradia} onChange={handleChange} options={["Própria", "Aluguel", "Cedida", "Outros"]} />
-                {formData.tipoMoradia === 'Aluguel' && <InputGroup label="Valor do Aluguel" name="valorAluguel" value={formData.valorAluguel} onChange={handleChange} />}
-                
-                <div className="grid grid-cols-2 gap-4 border-t pt-4">
-                    <SelectGroup label="Tem Banheiro?" name="temBanheiro" value={formData.temBanheiro} onChange={handleChange} options={["Sim", "Não"]} />
-                    <SelectGroup label="Saneamento?" name="saneamento" value={formData.saneamento} onChange={handleChange} options={["Sim", "Não"]} />
-                </div>
-                <InputGroup label="Renda Familiar Total" name="rendaFamiliarTotal" value={formData.rendaFamiliarTotal} onChange={handleChange} />
-                
-                <div className="bg-[#f0f9ff] p-4 rounded-xl border border-blue-100 mt-2">
-                    <SelectGroup label="Recebe Benefício?" name="possuiBeneficio" value={formData.possuiBeneficio} onChange={handleChange} options={["Sim", "Não"]} />
-                    {formData.possuiBeneficio === 'Sim' && <div className="grid grid-cols-2 gap-3 mt-3">
-                        <InputGroup label="Nome Benefício" name="nomeBeneficio" value={formData.nomeBeneficio} onChange={handleChange} />
-                        <InputGroup label="Valor" name="valorBeneficio" value={formData.valorBeneficio} onChange={handleChange} />
-                    </div>}
-                </div>
-                
-                <div className="border-t pt-4 mt-2 space-y-3">
-                    <h4 className="font-bold text-gray-700 text-xs uppercase">Escolaridade & Trabalho</h4>
-                    <SelectGroup label="Estuda Atualmente?" name="tipoEscola" value={formData.tipoEscola} onChange={handleChange} options={["Sim (Pública)", "Sim (Particular)", "Não estuda mais"]} />
-                    <SelectGroup label="Trabalha Atualmente?" name="trabalhoFormal" value={formData.trabalhoFormal} onChange={handleChange} options={["Sim (Carteira)", "Sim (Informal)", "Não"]} />
-                </div>
-            </div>
-          )}
-
-          {/* === ETAPA 8: SAÚDE === */}
-          {step === 8 && (
-             <div className="space-y-6 animate-fadeIn">
-                 {/* Opção Reserva */}
-                 <div className="bg-gray-50 border-2 border-dashed border-gray-200 p-4 rounded-xl">
-                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2 block">2ª Opção de Curso (Reserva)</label>
-                    <SelectGroup name="cursoSecundario" value={formData.cursoSecundario} onChange={handleChange} options={cursosDisponiveis} error={errors.cursoSecundario} />
-                 </div>
-
-                 {/* Alerta EPI */}
-                 {checkIsTecnico() && (
-                    <div className="bg-amber-50 border-l-4 border-amber-400 p-5 rounded-r-xl shadow-sm">
-                        <p className="text-xs font-bold text-amber-800 uppercase mb-4 ml-1 flex items-center gap-2"><AlertTriangle size={14}/> Medidas de EPI Obrigatórias</p>
-                        <div className="grid grid-cols-2 gap-4">
-                            <SelectGroup label="Nº Bota (Calçado)" name="tamanhoCalcado" value={formData.tamanhoCalcado} onChange={handleChange} options={tamanhosCalcado} error={errors.tamanhoCalcado} />
-                            <SelectGroup label="Tam. Luva" name="tamanhoLuva" value={formData.tamanhoLuva} onChange={handleChange} options={tamanhosLuva} error={errors.tamanhoLuva} />
-                        </div>
-                        <div className="mt-3">
-                            <SelectGroup label="Usa Óculos?" name="tipoOculos" value={formData.tipoOculos} onChange={handleChange} options={["Não uso", "Sim (Grau)", "Sim (Descanso)"]} error={errors.tipoOculos} />
-                        </div>
+                    <div className="bg-white text-left p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4 text-sm mt-4">
+                        <Checkbox label="Autorizo o uso da minha imagem e voz para fins institucionais de divulgação do CEDESP." name="direitoImagem" checked={formData.direitoImagem} onChange={handleChange} />
+                        <Checkbox label="Autorizo a participação em passeios externos culturais/educativos." name="permissaoPasseio" checked={formData.permissaoPasseio} onChange={handleChange} />
                     </div>
-                 )}
-
-                 {/* Detalhes Saúde */}
-                 <div className="space-y-4 pt-2">
-                    <InputGroup label="Problema de Saúde (Opcional)" name="problemaSaude" value={formData.problemaSaude} onChange={handleChange} />
-                    <div className="grid grid-cols-2 gap-4">
-                        <SelectGroup label="Deficiência?" name="deficiencia" value={formData.deficiencia} onChange={handleChange} options={["Não", "Sim"]} />
-                        <SelectGroup label="Alergia?" name="temAlergia" value={formData.temAlergia} onChange={handleChange} options={["Não", "Sim"]} />
+                    
+                    <div className="text-left mt-4">
+                        <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1 mb-2 block">Observações Finais</label>
+                        <textarea name="observacao" value={formData.observacao} onChange={handleChange} className="w-full p-4 border border-gray-200 rounded-2xl bg-gray-50 outline-none focus:border-[#b26590] text-sm resize-none transition-all" placeholder="Informação adicional relevante..." rows="3" maxLength={200}></textarea>
                     </div>
-                    {formData.deficiencia==='Sim'&&<InputGroup label="Qual Deficiência?" name="qualDeficiencia" value={formData.qualDeficiencia} onChange={handleChange} />}
-                    {formData.temAlergia==='Sim'&&<InputGroup label="Qual Alergia?" name="alergia" value={formData.alergia} onChange={handleChange} />}
-                    <InputGroup label="UBS de Referência (Postinho)" name="ubsReferencia" value={formData.ubsReferencia} onChange={handleChange} />
-                 </div>
-             </div>
+                </div> 
+            )}
+        </div>
+
+        {/* RODAPÉ */}
+        <div className="pt-6 border-t border-gray-100 flex justify-between items-center shrink-0">
+          {step > 1 ? (
+              <button onClick={() => setStep(step - 1)} className="flex items-center gap-2 text-gray-400 font-extrabold text-xs uppercase hover:text-gray-600 px-4 py-3 transition-colors">
+                  <ArrowLeft size={16} /> Voltar
+              </button>
+          ) : (
+              <button onClick={() => navigate('/')} className="text-red-400 font-extrabold text-xs uppercase hover:text-red-600 px-4 py-3 transition-colors">
+                  Cancelar
+              </button>
           )}
-
-          {/* === ETAPA 9: FINALIZAÇÃO === */}
-          {step === 9 && (
-            <div className="space-y-8 text-center pt-4 animate-fadeIn">
-               <div className="w-24 h-24 bg-green-50 rounded-full flex items-center justify-center mx-auto mb-2 text-green-500 border-4 border-green-100 animate-pulse">
-                   <CheckCircle size={48} />
-               </div>
-               <h2 className="text-2xl font-extrabold text-gray-800">Pronto para enviar!</h2>
-               <p className="text-sm text-gray-500 max-w-xs mx-auto">Verifique se todos os dados estão corretos.</p>
-               
-               <div className="bg-white text-left p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4 text-sm">
-                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Termos e Condições</p>
-                   <Checkbox label="Autorizo uso de imagem/voz para fins pedagógicos." name="direitoImagem" checked={formData.direitoImagem} onChange={handleChange} />
-                   <Checkbox label="Autorizo participação em passeios externos." name="permissaoPasseio" checked={formData.permissaoPasseio} onChange={handleChange} />
-               </div>
-               
-               <div className="text-left">
-                   <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1 mb-2 block">Observações Finais</label>
-                   <textarea name="observacao" value={formData.observacao} onChange={handleChange} className="w-full p-4 border border-gray-200 rounded-2xl bg-gray-50 outline-none focus:border-[#b26590] focus:bg-white text-sm" placeholder="Algo a mais?" rows="3"></textarea>
-               </div>
-            </div>
-          )}
-
-          {/* BOTÕES DE NAVEGAÇÃO */}
-          <div className="pt-6 border-t border-gray-100 flex justify-between items-center gap-3">
-             {step > 1 ? (
-                <button onClick={() => setStep(step - 1)} className="px-6 py-3.5 rounded-xl bg-gray-100 font-bold text-xs uppercase tracking-wide text-gray-500 hover:bg-gray-200 transition-colors">Voltar</button>
-             ) : (
-                <button onClick={() => navigate('/')} className="px-6 py-3.5 rounded-xl text-red-400 font-bold text-xs uppercase tracking-wide hover:bg-red-50">Cancelar</button>
-             )}
-
-             <button 
-                onClick={step < totalSteps ? () => { if(validateStep()) setStep(step+1); } : handleSubmit} 
-                disabled={isSaving}
-                className={`
-                   flex-1 py-3.5 rounded-xl font-bold text-white shadow-lg flex items-center justify-center gap-2 transition-transform active:scale-95
-                   ${isSaving ? 'bg-gray-400' : (step === totalSteps ? 'bg-green-600 hover:bg-green-700 shadow-green-200' : 'bg-[#1f2937] hover:bg-black')}
-                `}
-             >
-                {isSaving ? 'Enviando...' : (step === totalSteps ? 'ENVIAR MATRÍCULA' : 'PRÓXIMO')}
-                {!isSaving && step < totalSteps && <ArrowRight size={16}/>}
-             </button>
-          </div>
-
+          
+          <button onClick={step < totalSteps ? handleNext : handleSubmit} disabled={isSaving} className={`px-8 py-3.5 rounded-2xl font-bold text-white shadow-xl flex items-center gap-3 active:scale-95 transition-transform ${step < totalSteps ? 'bg-[#1f2937] hover:bg-black' : 'bg-[#e67a41] hover:bg-[#d65f24]'}`}>
+              {isSaving ? 'Enviando...' : (step < totalSteps ? 'Próximo' : 'FINALIZAR')} 
+              {!isSaving && (step < totalSteps ? <ArrowRight size={18} /> : <CheckCircle size={18} />)}
+          </button>
         </div>
       </div>
-      
-      <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest opacity-60 mb-6">CEDESP 2026 • Ficha de Matrícula</p>
     </div>
   );
 }
 
-// --- SUBCOMPONENTES AUXILIARES ---
-
-function InputGroup({ label, name, value, onChange, type="text", placeholder, autoFocus, list, maxLength, disabled, error }) {
-  return (
-    <div className="w-full">
-        <label className={`text-[10px] font-black uppercase tracking-widest ml-1 block mb-1.5 ${error ? 'text-red-500' : 'text-gray-400'}`}>{label}</label>
-        <input 
-            type={type} name={name} value={value} onChange={onChange} 
-            placeholder={placeholder} autoFocus={autoFocus} list={list} maxLength={maxLength} disabled={disabled} 
-            className={`w-full p-4 rounded-2xl text-sm font-bold outline-none transition-all placeholder:text-gray-300 disabled:opacity-50 border-2 
-            ${error ? 'border-red-200 bg-red-50 text-red-900 focus:border-red-500' : 'bg-gray-50 border-transparent text-gray-800 focus:bg-white focus:border-[#b26590]/20'}`}
-        />
-    </div>
-  );
-}
-
-function SelectGroup({ label, name, value, onChange, options=[], error }) {
-  return (
-    <div className="w-full">
-        <label className={`text-[10px] font-black uppercase tracking-widest ml-1 block mb-1.5 ${error ? 'text-red-500' : 'text-gray-400'}`}>{label}</label>
-        <div className="relative">
-            <select 
-                name={name} value={value} onChange={onChange} 
-                className={`w-full p-4 rounded-2xl text-sm font-bold outline-none appearance-none cursor-pointer border-2 transition-all 
-                ${error ? 'bg-red-50 border-red-200 text-red-900' : 'bg-gray-50 border-transparent text-gray-800 focus:bg-white focus:border-[#b26590]/20'}`}
-            >
-                <option value="">Selecione...</option>
-                {options.map(o=><option key={o} value={o}>{o}</option>)}
-            </select>
-            <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400"><ChevronDown size={18}/></div>
-        </div>
-    </div>
-  );
-}
-
-function Checkbox({ label, name, checked, onChange }) {
-    return (
-        <label className="flex items-center gap-3 cursor-pointer group p-3 hover:bg-gray-50 rounded-xl transition-colors border border-transparent hover:border-gray-200">
-            <div className={`w-5 h-5 shrink-0 rounded flex items-center justify-center transition-colors border-2 ${checked ? 'bg-[#b26590] border-[#b26590]' : 'border-gray-300 group-hover:border-gray-400'}`}>
-                {checked && <CheckCircle size={14} className="text-white"/>}
-            </div>
-            <input type="checkbox" name={name} checked={checked} onChange={onChange} className="hidden" />
-            <span className="text-xs font-bold text-gray-600 group-hover:text-gray-900">{label}</span>
-        </label>
-    );
-}
+// SUBCOMPONENTES
+function InputGroup({ label, name, value, onChange, type="text", placeholder, autoFocus, maxLength, disabled, error, onBlur, className }) { return (<div className={`w-full ${className}`}><label className={`text-[10px] font-extrabold uppercase ml-1 block mb-1.5 transition-colors ${error ? 'text-red-500' : 'text-gray-400'}`}>{label}</label><input type={type} name={name} value={value} onChange={onChange} onBlur={onBlur} placeholder={placeholder} autoFocus={autoFocus} maxLength={maxLength} disabled={disabled} className={`w-full p-4 bg-gray-50 border-2 rounded-2xl text-sm font-bold text-gray-800 outline-none transition-all placeholder:text-gray-300 disabled:opacity-50 disabled:bg-gray-100 ${error ? 'border-red-200 bg-red-50 focus:border-red-500' : 'border-transparent focus:bg-white focus:border-[#b26590]/30'}`} /></div>); }
+function SelectGroup({ label, name, value, onChange, options = [], isDark=false, error, disabled }) { return (<div className={`w-full relative group ${disabled?'opacity-50':''}`}><label className={`text-[10px] font-extrabold uppercase ml-1 block mb-1.5 ${isDark ? 'text-white/70' : error ? 'text-red-500' : 'text-gray-400'}`}>{label}</label><div className="relative"><select name={name} value={value} onChange={onChange} disabled={disabled} className={`w-full p-4 border-2 rounded-2xl text-sm font-bold outline-none appearance-none cursor-pointer transition-all ${isDark ? 'bg-white/10 border-white/20 text-white focus:bg-white/20' : error ? 'bg-red-50 border-red-200 text-red-900' : 'bg-gray-50 border-transparent text-gray-800 focus:bg-white focus:border-[#b26590]/30'}`}><option value="" className={isDark?"text-gray-400":""}>Selecione...</option>{options.map((o) => (<option key={o} value={o} className="text-gray-800 font-medium">{o}</option>))}</select><div className={`absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none ${isDark ? 'text-white' : 'text-gray-400'}`}><ChevronDown size={18}/></div></div></div>); }
+function Checkbox({ label, name, checked, onChange }) { return (<label className="flex items-center gap-3 cursor-pointer group p-3 hover:bg-gray-50 rounded-xl transition-colors border border-transparent hover:border-gray-200"><div className={`w-5 h-5 shrink-0 rounded flex items-center justify-center transition-colors border-2 ${checked ? 'bg-[#b26590] border-[#b26590]' : 'border-gray-300 group-hover:border-gray-400'}`}>{checked && <CheckCircle size={14} className="text-white"/>}</div><input type="checkbox" name={name} checked={checked} onChange={onChange} className="hidden" /><span className="text-xs font-bold text-gray-600 group-hover:text-gray-900 select-none">{label}</span></label>); }
