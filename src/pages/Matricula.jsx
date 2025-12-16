@@ -63,7 +63,7 @@ export default function Matricula() {
   const cursosDisponiveis = [
     "Auxiliar Administrativo", "Criação de Páginas Web", "Operador de Microcomputador",
     "Mecânica de Motor Ciclo Otto", "Mecânica de Suspensão e Freios", 
-    "Eletricista Instalador com Automação Residencial", "Comando Elétricos e CLP"
+    "Eletricista Instalador com Automação Residencial", "Comando Elétricos e CLP", "Flash - Instalador de Insulfilm e Acessórios"
   ];
   
   const listaUfs = ["SP", "RJ", "MG", "ES", "PR", "SC", "RS", "MS", "MT", "GO", "DF", "BA", "SE", "AL", "PE", "PB", "RN", "CE", "PI", "MA", "TO", "PA", "AP", "RR", "AM", "AC", "RO"];

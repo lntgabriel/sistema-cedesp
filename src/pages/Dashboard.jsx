@@ -21,6 +21,9 @@ import logoCedesp from '../assets/logo.png';
 const getChanges = (original, updated) => {
   const changes = {};
   Object.keys(updated).forEach(key => {
+    // Evita registrar a foto no log de alterações para não poluir o banco
+    if (key === 'fotoUrl' || key === 'fotoPerfil') return;
+
     if (original[key] !== updated[key]) {
       changes[key] = {
         de: original[key] || 'Vazio',
@@ -88,7 +91,7 @@ export default function Dashboard() {
   const [alunos, setAlunos] = useState([]);
   const [logs, setLogs] = useState([]);
   const [equipeList, setEquipeList] = useState([]);
-  const [metasVagas, setMetasVagas] = useState([ { id: 'Auxiliar Administrativo', manha: 30, tarde: 30 }, { id: 'Criação de Páginas Web', manha: 20, tarde: 20 }, { id: 'Operador de Microcomputador', manha: 25, tarde: 25 }, { id: 'Mecânica de Motor Ciclo Otto', manha: 15, tarde: 15 }, { id: 'Mecânica de Suspensão e Freios', manha: 15, tarde: 15 },  { id: 'Eletricista Instalador com Automação Residencial', manha: 20, tarde: 20 }, { id: 'Comando Elétricos e CLP', manha: 15, tarde: 15 } ]);
+  const [metasVagas, setMetasVagas] = useState([ { id: 'Auxiliar Administrativo', manha: 30, tarde: 30 }, { id: 'Criação de Páginas Web', manha: 20, tarde: 20 }, { id: 'Operador de Microcomputador', manha: 25, tarde: 25 }, { id: 'Mecânica de Motor Ciclo Otto', manha: 15, tarde: 15 }, { id: 'Mecânica de Suspensão e Freios', manha: 15, tarde: 15 },  { id: 'Eletricista Instalador', manha: 20, tarde: 20 }, { id: 'Comando Elétricos e CLP', manha: 15, tarde: 15 }, { id: 'Instalador de Insulfilm e Acessórios', manha: 20, tarde: 20} ]);
 
   // Estados de Filtro e Paginação
   const [currentPage, setCurrentPage] = useState(1);
@@ -104,7 +107,7 @@ export default function Dashboard() {
   const [editingCurso, setEditingCurso] = useState(null);
   const [deleteModal, setDeleteModal] = useState({ isOpen: false, id: null, nome: '' });
   const [isPhotoEditorOpen, setIsPhotoEditorOpen] = useState(false);
-  const [viewingLog, setViewingLog] = useState(null); // << NOVO ESTADO para o modal de logs
+  const [viewingLog, setViewingLog] = useState(null);
 
   // Estados de Formulários
   const [novoMembro, setNovoMembro] = useState({ nome: '', email: '', senha: '', cargo: 'educador' });
@@ -120,7 +123,7 @@ export default function Dashboard() {
         alvoNome: targetAluno.nomeCompleto,
         timestamp: serverTimestamp()
       };
-      if (changes) {
+      if (changes && Object.keys(changes).length > 0) {
         logData.alteracoes = changes;
       }
       await addDoc(collection(db, "logs"), logData);
@@ -183,7 +186,7 @@ export default function Dashboard() {
       console.error(e); 
       setLoading(false); 
     }
-  }, [isDiretor, metasVagas]);
+  }, [isDiretor]);
 
 
   // --- HANDLERS (AÇÕES DO USUÁRIO) ---
@@ -229,12 +232,12 @@ export default function Dashboard() {
                 if(statusNovo === 'APROVADO') await createLog('APROVOU_ALUNO', editingAluno);
                 else if (statusNovo === 'REJEITADO') await createLog('REJEITOU_ALUNO', editingAluno);
                 else await createLog('ALTEROU_STATUS', editingAluno);
-            } else { 
-                // Rastreia outras edições se o status não mudou
-                const changes = getChanges(alunoOriginal, editingAluno);
-                if (Object.keys(changes).length > 0) {
-                    await createLog('EDITOU_FICHA', editingAluno, changes);
-                }
+            } 
+
+            // Rastreia outras edições nos dados
+            const changes = getChanges(alunoOriginal, editingAluno);
+            if (Object.keys(changes).length > 0) {
+                await createLog('EDITOU_FICHA', editingAluno, changes);
             }
         }
         await updateDoc(doc(db, "alunos", editingAluno.id), dados);
@@ -282,7 +285,7 @@ export default function Dashboard() {
   const stats = { 
     total: alunos.length, 
     pendentes: alunos.filter(a => (a.status||'PENDENTE').toUpperCase() === 'PENDENTE').length, 
-    aprovados: alunos.filter(a => (a.status||'').toUpperCase() === 'APROVADO').length 
+    aprovados: alunos.filter(a => (a.status||'').toUpperCase() === 'APROVado').length 
   };
 
   // --- RENDERIZAÇÃO ---
@@ -290,13 +293,11 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] flex font-sans text-gray-800">
-      {/* Menu Mobile Overlay */}
       {showMobileMenu && <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 lg:hidden" onClick={() => setShowMobileMenu(false)}></div>}
       <div className="fixed top-4 left-4 z-50 lg:hidden">
         <button onClick={() => setShowMobileMenu(true)} className="p-3 bg-white text-[#b26590] rounded-xl shadow-lg border active:scale-95 transition-transform"><Menu size={20}/></button>
       </div>
 
-      {/* Sidebar */}
       <aside className={`fixed lg:sticky top-0 h-screen w-72 bg-white border-r border-[#EFEFEF] shadow-xl z-50 transition-transform duration-300 ${showMobileMenu ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
         <div className="p-6 text-center border-b border-[#EFEFEF] relative">
           <button onClick={() => setShowMobileMenu(false)} className="absolute top-4 right-4 lg:hidden text-gray-400 hover:text-[#b26590]"><X size={20}/></button>
@@ -314,16 +315,12 @@ export default function Dashboard() {
         <div className="p-5 border-t border-[#EFEFEF] bg-[#FCFCFC]"><p className="text-[10px] font-bold text-gray-400 uppercase mb-1">Logado como</p><p className="text-xs font-bold truncate mb-3" title={userEmail}>{userEmail}</p><button onClick={() => navigate('/')} className="flex items-center justify-center gap-2 text-[#e67a41] hover:bg-[#e67a41] hover:text-white w-full py-2.5 text-xs font-bold border border-[#e67a41]/20 rounded-xl transition-all"><LogOut size={16}/> Sair</button></div>
       </aside>
 
-      {/* Conteúdo Principal */}
       <main className="flex-1 p-4 lg:p-10 overflow-y-auto max-h-screen lg:pt-10 pt-20">
         <header className="flex flex-col xl:flex-row justify-between items-start xl:items-end mb-8 gap-4">
             <div><h1 className="text-2xl lg:text-3xl font-extrabold text-gray-800 tracking-tight mb-1">{activeTab === 'alunos'?'Gestão de Alunos':activeTab==='vagas'?'Vagas por Turma': activeTab==='equipe'?'Controle de Acessos':'Logs de Atividade'}</h1><p className="text-gray-400 text-sm font-medium">Controle Interno - Matrícula 2026</p></div>
             {activeTab === 'alunos' && (<div className="flex gap-4 w-full xl:w-auto overflow-x-auto pb-2 custom-scrollbar"><StatsCard label="Total Inscritos" value={stats.total} color="text-gray-700" bg="bg-white" /><StatsCard label="Pendentes" value={stats.pendentes} color="text-[#e67a41]" bg="bg-[#e67a41]/5" borderColor="border-[#e67a41]/20" /><StatsCard label="Aprovados" value={stats.aprovados} color="text-[#b26590]" bg="bg-[#b26590]/5" borderColor="border-[#b26590]/20" /></div>)}
         </header>
 
-        {/* --- RENDERIZAÇÃO DAS ABAS --- */}
-
-        {/* Aba de Alunos */}
         {activeTab === 'alunos' && (
           <div className="bg-white rounded-3xl shadow-sm border border-gray-100 flex flex-col h-[75vh]">
               <div className="p-4 border-b border-gray-50 flex flex-col lg:flex-row gap-4 justify-between items-center">
@@ -348,13 +345,10 @@ export default function Dashboard() {
           </div>
         )}
         
-        {/* Aba de Vagas */}
         {activeTab === 'vagas' && isDiretor && (<div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 animate-fadeIn pb-10">{metasVagas.map(meta => (<div key={meta.id} className="bg-white p-6 rounded-3xl shadow-sm border border-gray-100 hover:border-[#b26590] transition-colors relative group"><div className="flex justify-between items-start mb-6"><h3 className="font-extrabold text-gray-700 text-sm border-l-4 border-[#b26590] pl-4 h-10 line-clamp-2 leading-relaxed flex items-center">{meta.id}</h3><button onClick={()=>setEditingCurso(meta)} className="bg-gray-50 hover:bg-[#b26590] hover:text-white p-2 rounded-xl text-gray-400 transition-colors"><Settings size={16}/></button></div><div className="grid grid-cols-2 gap-4"><VagaBarra label="Manhã" total={meta.manha} atual={contarInscritos(meta.id, 'Manhã')} color="bg-[#f0a325]"/><VagaBarra label="Tarde" total={meta.tarde} atual={contarInscritos(meta.id, 'Tarde')} color="bg-[#e67a41]"/></div></div>))}</div>)}
         
-        {/* Aba de Equipe */}
         {activeTab === 'equipe' && isDiretor && (<div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-fadeIn"><div className="lg:col-span-2 bg-white rounded-3xl shadow-sm border border-gray-100 p-8"><h3 className="font-bold text-gray-800 mb-6 flex items-center gap-2 text-lg"><User size={20} className="text-[#b26590]"/> Membros do Sistema</h3><div className="grid gap-3">{equipeList.map(m=>(<div key={m.id} className="flex justify-between items-center p-4 bg-white border border-gray-100 rounded-2xl hover:shadow-md transition-all group"><div className="flex gap-4 items-center"><div className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-white text-sm shadow-md ${m.cargo==='diretor'?'bg-[#b26590]':'bg-[#e67a41]'}`}>{m.cargo?.[0].toUpperCase()}</div><div><p className="font-bold text-sm text-gray-800">{m.nome}</p><p className="text-xs text-gray-400">{m.email}</p></div></div><button onClick={()=>handleDeleteMembro(m.id)} className="p-3 text-gray-300 hover:text-red-500 rounded-xl bg-gray-50 hover:bg-red-50"><Trash2 size={16}/></button></div>))}</div></div><div className="bg-[#b26590] p-8 rounded-[32px] text-white h-fit shadow-xl"><h3 className="font-bold text-xl mb-4 flex items-center gap-2"><Plus className="bg-white/20 rounded-full p-1"/> Novo Acesso</h3><p className="text-white/60 text-xs mb-6">Cadastre um novo educador ou diretor.</p><form onSubmit={handleAddMembro} className="space-y-4"><input className="input-dark" placeholder="Nome completo" value={novoMembro.nome} onChange={e=>setNovoMembro({...novoMembro, nome:e.target.value})} /><input className="input-dark" placeholder="Email de acesso" value={novoMembro.email} onChange={e=>setNovoMembro({...novoMembro, email:e.target.value})} /><input className="input-dark" type="password" placeholder="Senha provisória" value={novoMembro.senha} onChange={e=>setNovoMembro({...novoMembro, senha:e.target.value})} /><div className="flex gap-2"><button type="button" onClick={()=>setNovoMembro({...novoMembro,cargo:'educador'})} className={`btn-role ${novoMembro.cargo==='educador'?'active':''}`}>EDUCADOR</button><button type="button" onClick={()=>setNovoMembro({...novoMembro,cargo:'diretor'})} className={`btn-role ${novoMembro.cargo==='diretor'?'active':''}`}>DIRETOR</button></div><button type="submit" className="w-full py-3 bg-[#e67a41] hover:bg-[#d4662d] rounded-xl font-bold mt-4 shadow-lg text-xs uppercase tracking-widest transition-colors">CADASTRAR</button></form></div></div>)}
         
-        {/* Aba de Logs */}
         {activeTab === 'logs' && isDiretor && (
           <div className="bg-white rounded-3xl shadow-sm border border-gray-100 animate-fadeIn">
             <div className="p-4 border-b"><h3 className="font-bold text-gray-700">Atividades Recentes no Sistema</h3></div>
@@ -363,11 +357,11 @@ export default function Dashboard() {
         )}
       </main>
 
-      {/* --- MODAIS --- */}
       {editingCurso && (<div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn"><div className="bg-white rounded-3xl p-8 w-full max-w-sm relative shadow-2xl"><button onClick={()=>setEditingCurso(null)} className="absolute top-4 right-4 text-gray-300 hover:text-gray-500"><XCircle size={24}/></button><h3 className="text-center font-bold text-lg mb-6 text-[#b26590]">{editingCurso.id}</h3><form onSubmit={handleSaveCursoMeta} className="space-y-4"><InputMeta label="Manhã" color="#f0a325" value={editingCurso.manha} onChange={e=>setEditingCurso({...editingCurso, manha: e.target.value})} /><InputMeta label="Tarde" color="#e67a41" value={editingCurso.tarde} onChange={e=>setEditingCurso({...editingCurso, tarde: e.target.value})} /><button type="submit" disabled={isSaving} className="w-full py-3 bg-[#b26590] text-white rounded-xl font-bold shadow-lg hover:brightness-110 transition-all">{isSaving? 'Salvando...' : 'Confirmar Alterações'}</button></form></div></div>)}
       {deleteModal.isOpen && (<div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn"><div className="bg-white p-6 rounded-2xl w-full max-w-sm text-center shadow-2xl border-t-4 border-red-500"><div className="w-14 h-14 bg-red-100 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner"><AlertTriangle size={32} /></div><h3 className="font-bold text-lg text-gray-800">Excluir Matrícula?</h3><p className="text-gray-500 text-sm mb-6 mt-1">Você está prestes a apagar <strong>{deleteModal.nome}</strong>. Esta ação não pode ser desfeita.</p><div className="flex gap-2"><button onClick={()=>setDeleteModal({isOpen:false})} className="btn-secondary flex-1 py-3">Cancelar</button><button onClick={confirmDelete} className="btn-danger flex-1 py-3 bg-red-500 hover:bg-red-600">Sim, Excluir</button></div></div></div>)}
       {isPhotoEditorOpen && <PhotoEditorModal onSave={handleSaveCroppedPhoto} onCancel={() => setIsPhotoEditorOpen(false)} />}
       {viewingLog && <LogDetailsModal log={viewingLog} onClose={() => setViewingLog(null)} />}
+      
       {editingAluno && (<div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm z-[60] flex items-center justify-center lg:p-6 overflow-hidden">
         <div className="bg-white w-full h-full lg:h-[90vh] lg:rounded-3xl shadow-2xl flex flex-col lg:flex-row overflow-hidden animate-fadeIn relative">
           <button onClick={()=>setEditingAluno(null)} className="absolute top-4 right-4 z-50 bg-white/20 p-2 rounded-full text-white lg:hidden"><X size={20}/></button>
@@ -402,13 +396,49 @@ export default function Dashboard() {
                   <div className="grid grid-cols-2 gap-3 bg-gray-100 p-4 rounded-xl"><InputGroup label="NIS" value={editingAluno.nis} onChange={v=>setEditingAluno({...editingAluno,nis:v})}/><InputGroup label="Nacionalidade" value={editingAluno.nacionalidade} onChange={v=>setEditingAluno({...editingAluno,nacionalidade:v})}/></div>
                   <div className="grid grid-cols-2 gap-4"><InputGroup label="Possui Filhos" value={editingAluno.temFilhos} onChange={v=>setEditingAluno({...editingAluno,temFilhos:v})}/><InputGroup label="Qtd Filhos" value={editingAluno.quantosFilhos} onChange={v=>setEditingAluno({...editingAluno,quantosFilhos:v})}/></div>
                 </div>)}
+                
                 {tabModal === 'curso' && (<div className="space-y-5 animate-fadeIn">
                   <div className="flex items-center gap-2 pb-2 border-b border-gray-200 mb-4"><GraduationCap className="text-[#b26590]"/> <h4 className="text-sm font-black text-gray-700 uppercase">Escolaridade e Curso</h4></div>
-                  <div className="bg-[#b26590]/5 p-4 rounded-xl border border-[#b26590]/10 mb-4"><InputGroup label="Opção 1 de Curso (Principal)" value={editingAluno.cursoPrincipal} onChange={v=>setEditingAluno({...editingAluno,cursoPrincipal:v})}/></div>
-                  <InputGroup label="Opção 2 (Reserva)" value={editingAluno.cursoSecundario} onChange={v=>setEditingAluno({...editingAluno,cursoSecundario:v})}/>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4"><InputGroup label="Turno Preferencial" value={editingAluno.periodoCurso} onChange={v=>setEditingAluno({...editingAluno,periodoCurso:v})}/><InputGroup label="Escolaridade" value={editingAluno.escolaridadeNivel} onChange={v=>setEditingAluno({...editingAluno,escolaridadeNivel:v})}/></div>
-                  <InputGroup label="Escola Anterior / Atual" value={editingAluno.nomeEscola} onChange={v=>setEditingAluno({...editingAluno,nomeEscola:v})}/>
+                  
+                  <div className="bg-[#b26590]/5 p-4 rounded-xl border border-[#b26590]/10 mb-4">
+                    <SelectGroup 
+                      label="Opção 1 de Curso (Principal)" 
+                      value={editingAluno.cursoPrincipal} 
+                      onChange={v => setEditingAluno({...editingAluno, cursoPrincipal: v})}
+                      options={metasVagas.map(meta => meta.id)}
+                      placeholder="Selecione o curso principal..."
+                    />
+                  </div>
+                  
+                  <SelectGroup 
+                    label="Opção 2 (Reserva)" 
+                    value={editingAluno.cursoSecundario} 
+                    onChange={v => setEditingAluno({...editingAluno, cursoSecundario: v})}
+                    options={metasVagas.map(meta => meta.id)}
+                    placeholder="Selecione o curso reserva..."
+                  />
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <SelectGroup 
+                      label="Turno Preferencial" 
+                      value={editingAluno.periodoCurso} 
+                      onChange={v => setEditingAluno({...editingAluno, periodoCurso: v})}
+                      options={["Manhã", "Tarde"]}
+                      placeholder="Selecione o turno..."
+                    />
+                    <InputGroup 
+                      label="Escolaridade" 
+                      value={editingAluno.escolaridadeNivel} 
+                      onChange={v => setEditingAluno({...editingAluno, escolaridadeNivel: v})}
+                    />
+                  </div>
+                  <InputGroup 
+                    label="Escola Anterior / Atual" 
+                    value={editingAluno.nomeEscola} 
+                    onChange={v => setEditingAluno({...editingAluno, nomeEscola: v})}
+                  />
                 </div>)}
+
                 {tabModal === 'endereco' && (<div className="space-y-5 animate-fadeIn">
                   <div className="flex items-center gap-2 pb-2 border-b border-gray-200 mb-4"><MapPin className="text-[#b26590]"/> <h4 className="text-sm font-black text-gray-700 uppercase">Localização</h4></div>
                   <InputGroup label="Logradouro" value={editingAluno.logradouro} onChange={v=>setEditingAluno({...editingAluno,logradouro:v})}/>
@@ -450,7 +480,6 @@ export default function Dashboard() {
         </div>
       </div>)}
       
-      {/* Estilos CSS */}
       <style>{`.custom-scrollbar::-webkit-scrollbar{width:6px;height:6px;}.custom-scrollbar::-webkit-scrollbar-track{background:transparent;}.custom-scrollbar::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px;}.custom-scrollbar::-webkit-scrollbar-thumb:hover{background:#94a3b8;}.animate-fadeIn{animation:fadeIn .4s ease-out forwards;}@keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}.input-dark{width:100%;padding:.8rem;border-radius:.75rem;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:.8rem;outline:none;transition:all .2s;}.input-dark:focus{background:rgba(255,255,255,.25);border-color:#fff;}.btn-role{flex:1;font-size:.7rem;padding:.5rem 0;border-radius:.5rem;border:1px solid rgba(255,255,255,.3);font-weight:800;color:rgba(255,255,255,.8);transition:all .2s;}.btn-role.active{background-color:#fff;color:#b26590;border-color:#fff;box-shadow:0 4px 10px rgba(0,0,0,.1);}.btn-page{width:30px;height:30px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid #e2e8f0;border-radius:8px;color:#64748b;}.btn-page:disabled{opacity:.5;cursor:not-allowed;}.btn-secondary{background:#fff;border:1px solid #e5e7eb;color:#4b5563;font-weight:700;border-radius:.75rem;}.no-scrollbar::-webkit-scrollbar{display:none;}.no-scrollbar{-ms-overflow-style:none;scrollbar-width:none;}`}</style>
     </div>
   );
@@ -553,9 +582,9 @@ function LogDetailsModal({ log, onClose }) {
                         <tbody className="divide-y">
                             {Object.keys(changes).map(key => (
                                 <tr key={key}>
-                                    <td className="p-2 font-semibold text-gray-500 capitalize">{key}</td>
-                                    <td className="p-2 text-red-600 bg-red-50 rounded my-1 font-mono text-xs">{String(changes[key].de)}</td>
-                                    <td className="p-2 text-green-700 bg-green-50 rounded my-1 font-mono text-xs">{String(changes[key].para)}</td>
+                                    <td className="p-2 font-semibold text-gray-500 capitalize">{key.replace(/([A-Z])/g, ' $1').trim()}</td>
+                                    <td className="p-2 text-red-600 bg-red-50/80 rounded my-1 font-mono text-xs">{String(changes[key].de)}</td>
+                                    <td className="p-2 text-green-700 bg-green-50/80 rounded my-1 font-mono text-xs">{String(changes[key].para)}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -572,5 +601,25 @@ function SelectFilter({ icon, val, set, opts }) { return (<div className="flex i
 function StatusBadge({ status }) { const s = (status || '').toUpperCase(); if(s==='APROVADO') return <span className="px-2 py-1 rounded bg-green-50 text-green-600 border border-green-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto"><CheckCircle size={10}/> MATRICULADO</span>; if(s==='REJEITADO') return <span className="px-2 py-1 rounded bg-red-50 text-red-500 border border-red-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto opacity-70">N. CLASSIFICADO</span>; return <span className="px-2 py-1 rounded bg-yellow-50 text-yellow-600 border border-yellow-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto"><Hash size={10}/> EM ANÁLISE</span> }
 function VagaBarra({ label, total, atual, color }) { const p = total>0?Math.min((atual/total)*100,100):0; return (<div><div className="flex justify-between text-[10px] font-bold mb-1"><span className="text-gray-400 uppercase tracking-wide">{label}</span><span className={atual>=total?'text-red-500 font-black':'text-gray-600'}>{atual} / {total}</span></div><div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden"><div className={`h-full ${color} transition-all duration-500`} style={{width:`${p}%`}}></div></div></div>); }
 function InputGroup({ label, value, onChange, type="text", full }) { return (<div className={full?'col-span-full':''}><label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5 ml-0.5">{label}</label><input type={type} className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 outline-none focus:border-[#b26590] focus:ring-1 focus:ring-[#b26590]/20 transition-all placeholder:text-gray-300" value={value||''} onChange={e=>onChange(e.target.value)} placeholder="..."/></div>); }
+
+// NOVO COMPONENTE DE SELECT ADICIONADO AQUI
+function SelectGroup({ label, value, onChange, options = [], placeholder = "Selecione uma opção..." }) {
+  return (
+    <div>
+      <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5 ml-0.5">{label}</label>
+      <select 
+        className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 outline-none focus:border-[#b26590] focus:ring-1 focus:ring-[#b26590]/20 transition-all cursor-pointer" 
+        value={value || ''} 
+        onChange={e => onChange(e.target.value)}
+      >
+        <option value="" disabled>{placeholder}</option>
+        {options.map(opt => (
+          <option key={opt} value={opt}>{opt}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function InputMeta({ label, color, value, onChange }) { return (<div className="bg-gray-50 p-4 rounded-2xl border border-gray-100"><label className="text-[10px] font-black uppercase mb-1 block tracking-wider" style={{color}}>{label}</label><input type="number" className="w-full bg-transparent text-center font-bold text-2xl outline-none text-gray-700" value={value} onChange={onChange}/></div>) }
 function ModalTab({ label, icon, active, onClick}) { return (<button type="button" onClick={onClick} className={`flex items-center gap-2 lg:gap-3 px-3 py-2 lg:py-3 rounded-lg text-xs font-bold transition-all whitespace-nowrap lg:whitespace-normal ${active?'bg-[#b26590]/10 text-[#b26590] ring-1 ring-[#b26590]/20':'text-gray-500 hover:bg-gray-100'}`}>{icon} {label}</button>); }
