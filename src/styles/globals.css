@@ -131,6 +131,7 @@
     @apply bg-background text-foreground;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-transform: uppercase;
   }
 }
 
@@ -185,6 +186,7 @@
       font-size: var(--text-base);
       font-weight: var(--font-weight-normal);
       line-height: 1.5;
+      text-transform: uppercase;
     }
   }
 }

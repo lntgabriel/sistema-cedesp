@@ -1,11 +1,17 @@
+// --- IMPORTANTE: CONFIGURAÇÃO DE BUFFER ---
+import { Buffer } from 'buffer';
+// Garante que o sistema de PDF funcione no navegador
+if (typeof window !== 'undefined') {
+  window.Buffer = window.Buffer || Buffer;
+}
+
 import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 
 // --- IMPORTAR AS TELAS ---
-// O React precisa saber onde estão os arquivos
 import HomeLogin from './pages/HomeLogin';
 import Matricula from './pages/Matricula';
-import Dashboard from './pages/Dashboard'; // <--- ESTA LINHA É ESSENCIAL
+import Dashboard from './pages/Dashboard';
 
 function App() {
   return (
@@ -19,7 +25,6 @@ function App() {
         <Route path="/matricula" element={<Matricula />} />
         
         {/* Rota 3: Dashboard do Diretor/Educador */}
-        {/* SEM ESSA LINHA, A TELA FICA BRANCA AO ENTRAR! */}
         <Route path="/dashboard" element={<Dashboard />} /> 
         
       </Routes>
