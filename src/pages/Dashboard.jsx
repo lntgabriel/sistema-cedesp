@@ -2,9 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { 
   Users, Edit3, Trash2, Settings, LogOut, User, Sun, Filter, RefreshCw, 
-  Save, ArrowDownAZ, XCircle, Search, LayoutGrid, Plus, AlertTriangle, X,
+  ArrowDownAZ, XCircle, Search, LayoutGrid, Plus, AlertTriangle, X,
   ChevronLeft, ChevronRight, Hash, CheckCircle, Camera, MapPin, GraduationCap, 
-  HeartPulse, Phone, Menu, FileDown, Upload, Video, FileClock, UserCheck, UserX, Eye
+  HeartPulse, Phone, Menu, FileDown, Upload, Video, FileClock, UserCheck, UserX, Eye, Clock
 } from 'lucide-react';
 
 import Cropper from 'react-easy-crop';
@@ -21,8 +21,8 @@ import logoCedesp from '../assets/logo.png';
 const getChanges = (original, updated) => {
   const changes = {};
   Object.keys(updated).forEach(key => {
-    // Evita registrar a foto no log de alterações para não poluir o banco
-    if (key === 'fotoUrl' || key === 'fotoPerfil') return;
+    // Ignora campos que não precisam ir pro log
+    if (key === 'fotoUrl' || key === 'fotoPerfil' || key === 'dataCriacao') return;
 
     if (original[key] !== updated[key]) {
       changes[key] = {
@@ -91,13 +91,24 @@ export default function Dashboard() {
   const [alunos, setAlunos] = useState([]);
   const [logs, setLogs] = useState([]);
   const [equipeList, setEquipeList] = useState([]);
-  const [metasVagas, setMetasVagas] = useState([ { id: 'Auxiliar Administrativo', manha: 30, tarde: 30 }, { id: 'Criação de Páginas Web', manha: 20, tarde: 20 }, { id: 'Operador de Microcomputador', manha: 25, tarde: 25 }, { id: 'Mecânica de Motor Ciclo Otto', manha: 15, tarde: 15 }, { id: 'Mecânica de Suspensão e Freios', manha: 15, tarde: 15 },  { id: 'Eletricista Instalador', manha: 20, tarde: 20 }, { id: 'Comando Elétricos e CLP', manha: 15, tarde: 15 }, { id: 'Instalador de Insulfilm e Acessórios', manha: 20, tarde: 20} ]);
+  // Configuração inicial garantida para os cursos
+  const [metasVagas, setMetasVagas] = useState([ 
+    { id: 'Auxiliar Administrativo', manha: 30, tarde: 30 }, 
+    { id: 'Criação de Páginas Web', manha: 20, tarde: 20 }, 
+    { id: 'Operador de Microcomputador', manha: 25, tarde: 25 }, 
+    { id: 'Mecânica de Motor Ciclo Otto', manha: 15, tarde: 15 }, 
+    { id: 'Mecânica de Suspensão e Freios', manha: 15, tarde: 15 },  
+    { id: 'Eletricista Instalador', manha: 20, tarde: 20 }, 
+    { id: 'Comando Elétricos e CLP', manha: 15, tarde: 15 }, 
+    { id: 'Instalador de Insulfilm e Acessórios', manha: 20, tarde: 20} 
+  ]);
 
   // Estados de Filtro e Paginação
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("TODOS");
+  const [cursoFilter, setCursoFilter] = useState("TODOS"); 
   const [periodoFilter, setPeriodoFilter] = useState("TODOS");
   const [sortOrder, setSortOrder] = useState("RECENTES");
 
@@ -114,7 +125,7 @@ export default function Dashboard() {
 
   // --- FUNÇÕES DE LOG ---
   const createLog = async (action, targetAluno, changes = null) => {
-    if (!isDiretor || !targetAluno) return;
+    if (!targetAluno) return;
     try {
       const logData = {
         autorEmail: userEmail,
@@ -138,6 +149,7 @@ export default function Dashboard() {
     let unsubAlunos = () => {}; let unsubCursos = () => {}; let unsubEquipe = () => {}; let unsubLogs = () => {};
 
     try {
+      // Observer de Alunos
       unsubAlunos = onSnapshot(query(collection(db, "alunos")), (snap) => {
         let lista = []; 
         snap.forEach(doc => { 
@@ -155,13 +167,15 @@ export default function Dashboard() {
         clearTimeout(timer);
       });
 
+      // Observer de Cursos (Metas)
       unsubCursos = onSnapshot(query(collection(db, "config_cursos")), (snap) => {
-        let lista = []; 
-        snap.forEach(doc => lista.push({ id: doc.id, ...doc.data() }));
-        if (lista.length > 0) { 
-          setMetasVagas(prev => prev.map(padrao => lista.find(c => c.id === padrao.id) || padrao)); 
+        let listaFirestore = []; 
+        snap.forEach(doc => listaFirestore.push({ id: doc.id, ...doc.data() }));
+        
+        if (listaFirestore.length > 0) { 
+            setMetasVagas(prev => prev.map(padrao => listaFirestore.find(c => c.id === padrao.id) || padrao)); 
         } else if (isDiretor) { 
-          metasVagas.forEach(c => setDoc(doc(db, "config_cursos", c.id), { manha: c.manha, tarde: c.tarde }).catch(console.error)); 
+            metasVagas.forEach(c => setDoc(doc(db, "config_cursos", c.id), { manha: c.manha, tarde: c.tarde }).catch(console.error)); 
         }
       });
 
@@ -216,33 +230,51 @@ export default function Dashboard() {
     e.preventDefault();
     setIsSaving(true);
     const alunoOriginal = alunos.find(a => a.id === editingAluno.id);
+
     try {
         const dados = { ...editingAluno };
+
+        // === AUTOMÁTICO: CONVERTER TUDO PARA MAIÚSCULO ===
+        // Isso garante que todos os dados salvos e o PDF fiquem em Uppercase
+        // Ignoramos: fotoUrl, email e IDs para não quebrar links ou logins.
+        const camposIgnorar = ['id', 'fotoUrl', 'fotoPerfil', 'email', 'dataCriacao', 'timestamp', 'dataNascimento'];
+
+        Object.keys(dados).forEach(key => {
+            // Se for texto, existe e não estiver na lista de ignorados
+            if (typeof dados[key] === 'string' && dados[key] && !camposIgnorar.includes(key)) {
+                dados[key] = dados[key].toUpperCase();
+            }
+        });
+        
+        // Gerar matrícula se aprovado
         if (dados.status === 'APROVADO' && !dados.numeroMatricula) { 
             dados.numeroMatricula = `2026.${Math.floor(1000 + Math.random() * 9000)}`; 
         }
-        if (dados.nomeCompleto) dados.nomeCompleto = dados.nomeCompleto.toUpperCase();
         
         if(alunoOriginal) {
             const statusOriginal = (alunoOriginal.status || 'PENDENTE').toUpperCase();
-            const statusNovo = (editingAluno.status || 'PENDENTE').toUpperCase();
+            const statusNovo = (dados.status || 'PENDENTE').toUpperCase();
 
-            // Rastreia mudanças de status
+            // Logs de status
             if (statusOriginal !== statusNovo) {
-                if(statusNovo === 'APROVADO') await createLog('APROVOU_ALUNO', editingAluno);
-                else if (statusNovo === 'REJEITADO') await createLog('REJEITOU_ALUNO', editingAluno);
-                else await createLog('ALTEROU_STATUS', editingAluno);
+                if(statusNovo === 'APROVADO') await createLog('APROVOU_ALUNO', dados);
+                else if (statusNovo === 'REJEITADO') await createLog('REJEITOU_ALUNO', dados);
+                else if (statusNovo === 'LISTA_DE_ESPERA') await createLog('ALTEROU_STATUS', dados, { de: statusOriginal, para: statusNovo });
+                else await createLog('ALTEROU_STATUS', dados);
             } 
 
-            // Rastreia outras edições nos dados
-            const changes = getChanges(alunoOriginal, editingAluno);
+            // Logs de alteração de campos
+            const changes = getChanges(alunoOriginal, dados);
             if (Object.keys(changes).length > 0) {
-                await createLog('EDITOU_FICHA', editingAluno, changes);
+                await createLog('EDITOU_FICHA', dados, changes);
             }
         }
+
+        // Salva os dados (agora padronizados em MAIÚSCULO)
         await updateDoc(doc(db, "alunos", editingAluno.id), dados);
         alert("Ficha atualizada com sucesso!"); 
         setEditingAluno(null);
+
     } catch (err) { 
         alert("Erro ao salvar: " + err.message); 
     } finally { 
@@ -250,26 +282,69 @@ export default function Dashboard() {
     }
   };
 
-  const handleSaveCursoMeta = async (e) => { e.preventDefault(); setIsSaving(true); try { await setDoc(doc(db, "config_cursos", editingCurso.id), { manha: Number(editingCurso.manha), tarde: Number(editingCurso.tarde) }); setEditingCurso(null); } catch (err) { alert(err.message); } finally { setIsSaving(false); } };
-  const handleAddMembro = async (e) => { e.preventDefault(); if(!novoMembro.nome || !novoMembro.email || !novoMembro.senha) return alert("Preencha todos os campos."); try { await addDoc(collection(db, "login_acessos"), novoMembro); setNovoMembro({ nome: '', email: '', senha: '', cargo: 'educador' }); alert("Membro cadastrado!"); } catch (err) { alert(err.message); } };
-  const handleDeleteMembro = async (id) => { if(window.confirm("Remover acesso?")) await deleteDoc(doc(db, "login_acessos", id)); };
+  const handleSaveCursoMeta = async (e) => { 
+      e.preventDefault(); 
+      setIsSaving(true); 
+      try { 
+          await setDoc(doc(db, "config_cursos", editingCurso.id), { manha: Number(editingCurso.manha), tarde: Number(editingCurso.tarde) }); 
+          setEditingCurso(null); 
+      } catch (err) { 
+          alert(err.message); 
+      } finally { 
+          setIsSaving(false); 
+      } 
+  };
+  
+  const handleAddMembro = async (e) => { 
+      e.preventDefault(); 
+      if(!novoMembro.nome || !novoMembro.email || !novoMembro.senha) return alert("Preencha todos os campos."); 
+      try { 
+          await addDoc(collection(db, "login_acessos"), novoMembro); 
+          setNovoMembro({ nome: '', email: '', senha: '', cargo: 'educador' }); 
+          alert("Membro cadastrado!"); 
+      } catch (err) { alert(err.message); } 
+  };
+  
+  const handleDeleteMembro = async (id) => { 
+      if(window.confirm("Remover acesso?")) await deleteDoc(doc(db, "login_acessos", id)); 
+  };
 
+  // --- LÓGICA DE CONTAGEM (IGNORA CASE E ESPAÇOS) ---
   const contarInscritos = useCallback((nomeCurso, periodoCurso) => {
     return alunos.filter(aluno => {
-      const cursoAluno = (aluno.cursoPrincipal || aluno.nomeCurso || '').trim();
-      const periodoAluno = (aluno.periodoCurso || aluno.periodo || '').trim();
-      return cursoAluno.toLowerCase() === nomeCurso.toLowerCase() && periodoAluno.toLowerCase() === periodoCurso.toLowerCase() && (aluno.status || '').toUpperCase() === 'APROVADO';
+      const cursoAluno = (aluno.cursoPrincipal || aluno.nomeCurso || '').trim().toLowerCase();
+      const periodoAluno = (aluno.periodoCurso || aluno.periodo || '').trim().toLowerCase();
+      const statusAluno = (aluno.status || '').toUpperCase();
+      
+      const nomeMatch = cursoAluno === nomeCurso.trim().toLowerCase();
+      const periodoMatch = periodoAluno === periodoCurso.trim().toLowerCase();
+      // Só conta vaga se estiver aprovado
+      const statusMatch = statusAluno === 'APROVADO'; 
+      
+      return nomeMatch && periodoMatch && statusMatch;
     }).length;
   }, [alunos]);
 
   // --- LÓGICA DE FILTRO E ORDENAÇÃO ---
   const filteredSorted = alunos.filter(a => { 
     const s = searchTerm.toLowerCase(); 
-    const search = (a.nomeCompleto?.toLowerCase().includes(s)) || (a.cpf?.includes(s)); 
+    // Pesquisa
+    const search = (a.nomeCompleto || '').toLowerCase().includes(s) || 
+                   (a.cpf || '').includes(s) || 
+                   (a.numeroMatricula || '').includes(s);
+                   
     const studentStatus = (a.status || 'PENDENTE').toUpperCase(); 
     const statusMatches = statusFilter === 'TODOS' || studentStatus === statusFilter; 
-    const periodoMatches = periodoFilter === 'TODOS' ? true : (a.periodoCurso || a.periodo || '').trim().toLowerCase() === periodoFilter.toLowerCase(); 
-    return search && statusMatches && periodoMatches; 
+    
+    // Tratamento de PERÍODO
+    const periodoMatches = periodoFilter === 'TODOS' ? true : (a.periodoCurso || a.periodo || '').trim().toLowerCase() === periodoFilter.trim().toLowerCase(); 
+    
+    // Tratamento de CURSO
+    const cursoAluno = (a.cursoPrincipal || '').trim().toLowerCase();
+    const cursoFiltroLimpo = cursoFilter.trim().toLowerCase();
+    const cursoMatches = cursoFilter === 'TODOS' ? true : (cursoAluno === cursoFiltroLimpo);
+
+    return search && statusMatches && periodoMatches && cursoMatches; 
   }).sort((a, b) => { 
     if (sortOrder === 'AZ') return (a.nomeCompleto||'').localeCompare(b.nomeCompleto||''); 
     if (sortOrder === 'RECENTES') { 
@@ -282,10 +357,12 @@ export default function Dashboard() {
   
   const currentData = filteredSorted.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
   const totalPages = Math.ceil(filteredSorted.length / itemsPerPage);
+  
   const stats = { 
     total: alunos.length, 
     pendentes: alunos.filter(a => (a.status||'PENDENTE').toUpperCase() === 'PENDENTE').length, 
-    aprovados: alunos.filter(a => (a.status||'').toUpperCase() === 'APROVado').length 
+    aprovados: alunos.filter(a => (a.status||'').toUpperCase() === 'APROVADO').length,
+    espera: alunos.filter(a => (a.status||'').toUpperCase() === 'LISTA_DE_ESPERA').length 
   };
 
   // --- RENDERIZAÇÃO ---
@@ -293,6 +370,7 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] flex font-sans text-gray-800">
+      {/* Menu Mobile */}
       {showMobileMenu && <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 lg:hidden" onClick={() => setShowMobileMenu(false)}></div>}
       <div className="fixed top-4 left-4 z-50 lg:hidden">
         <button onClick={() => setShowMobileMenu(true)} className="p-3 bg-white text-[#b26590] rounded-xl shadow-lg border active:scale-95 transition-transform"><Menu size={20}/></button>
@@ -318,14 +396,27 @@ export default function Dashboard() {
       <main className="flex-1 p-4 lg:p-10 overflow-y-auto max-h-screen lg:pt-10 pt-20">
         <header className="flex flex-col xl:flex-row justify-between items-start xl:items-end mb-8 gap-4">
             <div><h1 className="text-2xl lg:text-3xl font-extrabold text-gray-800 tracking-tight mb-1">{activeTab === 'alunos'?'Gestão de Alunos':activeTab==='vagas'?'Vagas por Turma': activeTab==='equipe'?'Controle de Acessos':'Logs de Atividade'}</h1><p className="text-gray-400 text-sm font-medium">Controle Interno - Matrícula 2026</p></div>
-            {activeTab === 'alunos' && (<div className="flex gap-4 w-full xl:w-auto overflow-x-auto pb-2 custom-scrollbar"><StatsCard label="Total Inscritos" value={stats.total} color="text-gray-700" bg="bg-white" /><StatsCard label="Pendentes" value={stats.pendentes} color="text-[#e67a41]" bg="bg-[#e67a41]/5" borderColor="border-[#e67a41]/20" /><StatsCard label="Aprovados" value={stats.aprovados} color="text-[#b26590]" bg="bg-[#b26590]/5" borderColor="border-[#b26590]/20" /></div>)}
+            {activeTab === 'alunos' && (
+                <div className="flex gap-4 w-full xl:w-auto overflow-x-auto pb-2 custom-scrollbar">
+                    <StatsCard label="Total Inscritos" value={stats.total} color="text-gray-700" bg="bg-white" />
+                    <StatsCard label="Pendentes" value={stats.pendentes} color="text-[#e67a41]" bg="bg-[#e67a41]/5" borderColor="border-[#e67a41]/20" />
+                    <StatsCard label="Espera" value={stats.espera} color="text-blue-500" bg="bg-blue-50" borderColor="border-blue-100" />
+                    <StatsCard label="Aprovados" value={stats.aprovados} color="text-[#b26590]" bg="bg-[#b26590]/5" borderColor="border-[#b26590]/20" />
+                </div>
+            )}
         </header>
 
         {activeTab === 'alunos' && (
           <div className="bg-white rounded-3xl shadow-sm border border-gray-100 flex flex-col h-[75vh]">
               <div className="p-4 border-b border-gray-50 flex flex-col lg:flex-row gap-4 justify-between items-center">
-                  <div className="relative w-full lg:max-w-md group"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18}/><input className="pl-12 pr-4 py-2.5 w-full bg-[#FAFAFA] border border-transparent focus:bg-white focus:border-[#b26590]/30 rounded-xl outline-none text-sm" placeholder="Buscar por nome, cpf, matrícula..." value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} /></div>
-                  <div className="flex flex-wrap md:flex-nowrap gap-2 w-full lg:w-auto justify-end"><SelectFilter icon={<Filter size={14}/>} val={statusFilter} set={setStatusFilter} opts={["TODOS","PENDENTE","APROVADO","REJEITADO"]} /><SelectFilter icon={<Sun size={14}/>} val={periodoFilter} set={setPeriodoFilter} opts={["TODOS","Manhã","Tarde"]} /><button onClick={()=>setSortOrder(s=>s==='RECENTES'?'AZ':'RECENTES')} className="p-2.5 bg-gray-50 hover:bg-gray-100 text-gray-500 rounded-lg border border-gray-200" title="Ordernar"><ArrowDownAZ size={16}/></button><button onClick={()=>window.location.reload()} className="p-2.5 bg-[#e67a41]/10 text-[#e67a41] hover:bg-[#e67a41]/20 rounded-lg" title="Atualizar"><RefreshCw size={16}/></button></div>
+                  <div className="relative w-full lg:max-w-md group"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18}/><input className="pl-12 pr-4 py-2.5 w-full bg-[#FAFAFA] border border-transparent focus:bg-white focus:border-[#b26590]/30 rounded-xl outline-none text-sm" placeholder="Nome, CPF ou N° Matrícula..." value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} /></div>
+                  <div className="flex flex-wrap md:flex-nowrap gap-2 w-full lg:w-auto justify-end">
+                      <SelectFilter icon={<GraduationCap size={14}/>} val={cursoFilter} set={setCursoFilter} opts={["TODOS", ...metasVagas.map(c=>c.id)]} width="w-32 lg:w-48" />
+                      <SelectFilter icon={<Filter size={14}/>} val={statusFilter} set={setStatusFilter} opts={["TODOS","PENDENTE","APROVADO","LISTA_DE_ESPERA","REJEITADO"]} />
+                      <SelectFilter icon={<Sun size={14}/>} val={periodoFilter} set={setPeriodoFilter} opts={["TODOS","Manhã","Tarde"]} />
+                      <button onClick={()=>setSortOrder(s=>s==='RECENTES'?'AZ':'RECENTES')} className="p-2.5 bg-gray-50 hover:bg-gray-100 text-gray-500 rounded-lg border border-gray-200" title="Ordernar"><ArrowDownAZ size={16}/></button>
+                      <button onClick={()=>window.location.reload()} className="p-2.5 bg-[#e67a41]/10 text-[#e67a41] hover:bg-[#e67a41]/20 rounded-lg" title="Atualizar"><RefreshCw size={16}/></button>
+                  </div>
               </div>
               <div className="flex-1 overflow-auto custom-scrollbar bg-[#FCFCFC]">
                   <table className="w-full text-left text-sm relative border-collapse min-w-[900px]">
@@ -337,7 +428,7 @@ export default function Dashboard() {
                                 <td className="p-5 text-center"><StatusBadge status={aluno.status}/></td>
                                 <td className="p-5 text-right pr-8"><div className="flex justify-end gap-1 items-center opacity-70 group-hover:opacity-100 transition-opacity"><button onClick={()=>{setEditingAluno(aluno); setTabModal('geral')}} className="p-2 text-[#b26590] hover:bg-[#b26590]/10 rounded-xl flex items-center gap-1 font-bold text-[10px]" title="Abrir Ficha"><Edit3 size={16}/> <span className="hidden xl:inline">ABRIR</span></button><button onClick={()=>setDeleteModal({ isOpen: true, id: aluno.id, nome: aluno.nomeCompleto })} className="p-2 text-gray-300 hover:text-red-500 rounded-xl" title="Excluir"><Trash2 size={16}/></button></div></td>
                               </tr>))}
-                          {currentData.length === 0 && <tr><td colSpan={4} className="text-center p-10 text-gray-400">Nenhum aluno encontrado.</td></tr>}
+                          {currentData.length === 0 && <tr><td colSpan={4} className="text-center p-10 text-gray-400">Nenhum aluno encontrado para os filtros selecionados.</td></tr>}
                       </tbody>
                   </table>
               </div>
@@ -351,12 +442,13 @@ export default function Dashboard() {
         
         {activeTab === 'logs' && isDiretor && (
           <div className="bg-white rounded-3xl shadow-sm border border-gray-100 animate-fadeIn">
-            <div className="p-4 border-b"><h3 className="font-bold text-gray-700">Atividades Recentes no Sistema</h3></div>
+            <div className="p-4 border-b"><h3 className="font-bold text-gray-700">Atividades Recentes (Todos usuários)</h3></div>
             <div className="p-4 space-y-3 max-h-[70vh] overflow-y-auto custom-scrollbar">{logs.length > 0 ? logs.map(log => (<LogItem key={log.id} log={log} onViewDetails={() => setViewingLog(log)} />)) : (<p className="text-center text-gray-400 p-8">Nenhuma atividade registrada ainda.</p>)}</div>
           </div>
         )}
       </main>
 
+      {/* --- MODAIS --- */}
       {editingCurso && (<div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn"><div className="bg-white rounded-3xl p-8 w-full max-w-sm relative shadow-2xl"><button onClick={()=>setEditingCurso(null)} className="absolute top-4 right-4 text-gray-300 hover:text-gray-500"><XCircle size={24}/></button><h3 className="text-center font-bold text-lg mb-6 text-[#b26590]">{editingCurso.id}</h3><form onSubmit={handleSaveCursoMeta} className="space-y-4"><InputMeta label="Manhã" color="#f0a325" value={editingCurso.manha} onChange={e=>setEditingCurso({...editingCurso, manha: e.target.value})} /><InputMeta label="Tarde" color="#e67a41" value={editingCurso.tarde} onChange={e=>setEditingCurso({...editingCurso, tarde: e.target.value})} /><button type="submit" disabled={isSaving} className="w-full py-3 bg-[#b26590] text-white rounded-xl font-bold shadow-lg hover:brightness-110 transition-all">{isSaving? 'Salvando...' : 'Confirmar Alterações'}</button></form></div></div>)}
       {deleteModal.isOpen && (<div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn"><div className="bg-white p-6 rounded-2xl w-full max-w-sm text-center shadow-2xl border-t-4 border-red-500"><div className="w-14 h-14 bg-red-100 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner"><AlertTriangle size={32} /></div><h3 className="font-bold text-lg text-gray-800">Excluir Matrícula?</h3><p className="text-gray-500 text-sm mb-6 mt-1">Você está prestes a apagar <strong>{deleteModal.nome}</strong>. Esta ação não pode ser desfeita.</p><div className="flex gap-2"><button onClick={()=>setDeleteModal({isOpen:false})} className="btn-secondary flex-1 py-3">Cancelar</button><button onClick={confirmDelete} className="btn-danger flex-1 py-3 bg-red-500 hover:bg-red-600">Sim, Excluir</button></div></div></div>)}
       {isPhotoEditorOpen && <PhotoEditorModal onSave={handleSaveCroppedPhoto} onCancel={() => setIsPhotoEditorOpen(false)} />}
@@ -380,7 +472,16 @@ export default function Dashboard() {
             <div className="px-4 py-3 lg:px-8 lg:py-5 border-b border-gray-100 flex justify-between items-center bg-white z-10 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
               <div className="bg-[#FFFBF0] px-3 py-1.5 rounded-xl border border-[#F5E6CA] flex items-center gap-2">
                 <span className="text-[10px] font-black text-[#d97706] uppercase hidden sm:inline">STATUS:</span>
-                <select className="bg-transparent font-bold text-xs text-yellow-900 outline-none cursor-pointer uppercase" value={(editingAluno.status||'PENDENTE').toUpperCase()} onChange={e => setEditingAluno({...editingAluno, status: e.target.value})}><option value="PENDENTE">EM ANÁLISE</option><option value="APROVADO">MATRICULADO</option><option value="REJEITADO">REJEITADO</option></select>
+                <select 
+                    className="bg-transparent font-bold text-xs text-yellow-900 outline-none cursor-pointer uppercase" 
+                    value={(editingAluno.status||'PENDENTE').toUpperCase()} 
+                    onChange={e => setEditingAluno({...editingAluno, status: e.target.value})}
+                >
+                    <option value="PENDENTE">EM ANÁLISE</option>
+                    <option value="APROVADO">MATRICULADO</option>
+                    <option value="LISTA_DE_ESPERA">LISTA DE ESPERA</option>
+                    <option value="REJEITADO">REJEITADO</option>
+                </select>
               </div>
               <div className="flex gap-2"><PDFDownloadLink document={<FichaMatriculaPDF aluno={editingAluno} />} fileName={`ficha_${editingAluno.nomeCompleto?.replace(/\s+/g, '_') || 'aluno'}.pdf`} className="no-underline">{({ loading }) => (<button type="button" disabled={loading} className="px-4 py-2 text-xs font-bold text-white bg-[#b26590] rounded-xl flex items-center gap-2 hover:bg-[#964f76] transition-all shadow-md shadow-[#b26590]/20">{loading ? '...' : <><FileDown size={16}/> <span className="hidden sm:inline">BAIXAR PDF</span></>}</button>)}</PDFDownloadLink><button onClick={()=>setEditingAluno(null)} className="p-2 hover:bg-gray-100 rounded-xl text-gray-400 hidden lg:block"><X size={20}/></button></div>
             </div>
@@ -465,7 +566,7 @@ export default function Dashboard() {
                       <p className="text-[10px] font-bold uppercase text-gray-500 mb-2">Medidas para EPI e Uniforme</p>
                       <div className="grid grid-cols-4 gap-2"><InputGroup label="Jaleco" value={editingAluno.tamanhoJaleco} onChange={v=>setEditingAluno({...editingAluno,tamanhoJaleco:v})}/><InputGroup label="Camisa" value={editingAluno.tamanhoCamiseta} onChange={v=>setEditingAluno({...editingAluno,tamanhoCamiseta:v})}/><InputGroup label="Bota" value={editingAluno.tamanhoCalcado} onChange={v=>setEditingAluno({...editingAluno,tamanhoCalcado:v})}/><InputGroup label="Luva" value={editingAluno.tamanhoLuva} onChange={v=>setEditingAluno({...editingAluno,tamanhoLuva:v})}/></div>
                   </div>
-                  <div className="pt-4"><label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Observações Gerais</label><textarea className="w-full p-3 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#b26590]" value={editingAluno.observacao||''} onChange={e=>setEditingAluno({...editingAluno,observacao:e.target.value})} rows="3"></textarea></div>
+                  <div className="pt-4"><label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Observações Gerais</label><textarea className="w-full p-3 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#b26590] uppercase" value={editingAluno.observacao||''} onChange={e=>setEditingAluno({...editingAluno,observacao:e.target.value})} rows="3"></textarea></div>
                 </div>)}
                 {tabModal === 'contato' && (<div className="space-y-5 animate-fadeIn">
                   <div className="flex items-center gap-2 pb-2 border-b border-gray-200 mb-4"><Phone className="text-[#b26590]"/> <h4 className="text-sm font-black text-gray-700 uppercase">Canais de Contato</h4></div>
@@ -515,6 +616,7 @@ function PhotoEditorModal({ onSave, onCancel }) {
 function LogItem({ log, onViewDetails }) { 
     let icon, text; 
     const hasDetails = log.acao === 'EDITOU_FICHA' && log.alteracoes && Object.keys(log.alteracoes).length > 0;
+    const logUser = log.autorEmail || 'Usuário';
 
     switch (log.acao) { 
         case 'APROVOU_ALUNO': 
@@ -525,6 +627,10 @@ function LogItem({ log, onViewDetails }) {
             icon = <UserX className="text-red-500" size={20} />; 
             text = <span>rejeitou a matrícula de <strong>{log.alvoNome}</strong></span>; 
             break; 
+        case 'ALTEROU_STATUS':
+             icon = <Clock className="text-blue-500" size={18} />;
+             text = <span>alterou o status de <strong>{log.alvoNome}</strong></span>;
+             break;
         case 'EDITOU_FICHA': 
             icon = <Edit3 className="text-blue-500" size={18} />; 
             text = <span>editou a ficha de <strong>{log.alvoNome}</strong></span>; 
@@ -543,10 +649,10 @@ function LogItem({ log, onViewDetails }) {
             <div className="flex-shrink-0 w-8 h-8 flex items-center justify-center">{icon}</div>
             <div className="flex-1">
                 <p className="text-xs text-gray-700">
-                    <span className="font-bold text-gray-900">{log.autorEmail}</span> {text}
+                    <span className="font-bold text-gray-900">{logUser}</span> {text}
                 </p>
                 <p className="text-[10px] text-gray-400 mt-0.5">
-                    {log.timestamp?.toDate().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    {log.timestamp?.toDate ? log.timestamp.toDate().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Data inválida'}
                 </p>
             </div>
             {hasDetails && (
@@ -568,8 +674,6 @@ function LogDetailsModal({ log, onClose }) {
                 <h3 className="text-lg font-bold text-gray-800 mb-2">Detalhes da Alteração</h3>
                 <p className="text-xs text-gray-500 mb-1"><strong>Autor:</strong> {log.autorEmail}</p>
                 <p className="text-xs text-gray-500 mb-1"><strong>Aluno:</strong> {log.alvoNome}</p>
-                <p className="text-xs text-gray-500 mb-4"><strong>Data:</strong> {log.timestamp?.toDate().toLocaleString('pt-BR')}</p>
-
                 <div className="flex-1 overflow-y-auto custom-scrollbar border-t pt-4">
                     <table className="w-full text-left text-sm">
                         <thead className="bg-gray-50">
@@ -583,8 +687,8 @@ function LogDetailsModal({ log, onClose }) {
                             {Object.keys(changes).map(key => (
                                 <tr key={key}>
                                     <td className="p-2 font-semibold text-gray-500 capitalize">{key.replace(/([A-Z])/g, ' $1').trim()}</td>
-                                    <td className="p-2 text-red-600 bg-red-50/80 rounded my-1 font-mono text-xs">{String(changes[key].de)}</td>
-                                    <td className="p-2 text-green-700 bg-green-50/80 rounded my-1 font-mono text-xs">{String(changes[key].para)}</td>
+                                    <td className="p-2 text-red-600 bg-red-50/80 rounded my-1 font-mono text-xs max-w-[150px] truncate" title={String(changes[key].de)}>{String(changes[key].de)}</td>
+                                    <td className="p-2 text-green-700 bg-green-50/80 rounded my-1 font-mono text-xs max-w-[150px] truncate" title={String(changes[key].para)}>{String(changes[key].para)}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -597,18 +701,54 @@ function LogDetailsModal({ log, onClose }) {
 
 function NavBtn({ active, onClick, icon, label }) { return (<button onClick={onClick} className={`flex items-center gap-3 w-full p-3 rounded-xl font-bold transition-all text-xs lg:text-sm ${active ? 'bg-[#b26590] text-white shadow-lg shadow-[#b26590]/30 translate-x-1' : 'text-gray-400 hover:bg-gray-50 hover:text-[#b26590]'}`}>{icon} <span className="hidden lg:block lg:flex-1 text-left">{label}</span></button>); }
 function StatsCard({ label, value, color, bg, borderColor }) { return (<div className={`p-4 rounded-2xl min-w-[130px] border ${bg} ${borderColor || 'border-transparent'} text-center shadow-sm`}><h4 className={`text-2xl font-black ${color}`}>{value}</h4><p className={`text-[10px] uppercase font-bold tracking-wider ${color} opacity-80 mt-1`}>{label}</p></div>); }
-function SelectFilter({ icon, val, set, opts }) { return (<div className="flex items-center bg-gray-50 border border-gray-100 rounded-lg px-2.5 py-2 gap-2 hover:border-gray-200 transition-colors"><span className="text-gray-400">{icon}</span><select value={val} onChange={e=>set(e.target.value)} className="bg-transparent text-[10px] md:text-xs font-bold text-gray-500 outline-none uppercase cursor-pointer w-full md:w-auto min-w-[60px]">{opts.map(o => <option key={o} value={o}>{o}</option>)}</select></div>); }
-function StatusBadge({ status }) { const s = (status || '').toUpperCase(); if(s==='APROVADO') return <span className="px-2 py-1 rounded bg-green-50 text-green-600 border border-green-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto"><CheckCircle size={10}/> MATRICULADO</span>; if(s==='REJEITADO') return <span className="px-2 py-1 rounded bg-red-50 text-red-500 border border-red-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto opacity-70">N. CLASSIFICADO</span>; return <span className="px-2 py-1 rounded bg-yellow-50 text-yellow-600 border border-yellow-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto"><Hash size={10}/> EM ANÁLISE</span> }
-function VagaBarra({ label, total, atual, color }) { const p = total>0?Math.min((atual/total)*100,100):0; return (<div><div className="flex justify-between text-[10px] font-bold mb-1"><span className="text-gray-400 uppercase tracking-wide">{label}</span><span className={atual>=total?'text-red-500 font-black':'text-gray-600'}>{atual} / {total}</span></div><div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden"><div className={`h-full ${color} transition-all duration-500`} style={{width:`${p}%`}}></div></div></div>); }
-function InputGroup({ label, value, onChange, type="text", full }) { return (<div className={full?'col-span-full':''}><label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5 ml-0.5">{label}</label><input type={type} className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 outline-none focus:border-[#b26590] focus:ring-1 focus:ring-[#b26590]/20 transition-all placeholder:text-gray-300" value={value||''} onChange={e=>onChange(e.target.value)} placeholder="..."/></div>); }
 
-// NOVO COMPONENTE DE SELECT ADICIONADO AQUI
-function SelectGroup({ label, value, onChange, options = [], placeholder = "Selecione uma opção..." }) {
+function SelectFilter({ icon, val, set, opts, width }) { 
+    return (
+        <div className={`flex items-center bg-gray-50 border border-gray-100 rounded-lg px-2.5 py-2 gap-2 hover:border-gray-200 transition-colors`}>
+            <span className="text-gray-400 flex-shrink-0">{icon}</span>
+            <select 
+                value={val} 
+                onChange={e=>set(e.target.value)} 
+                className={`bg-transparent text-[10px] md:text-xs font-bold text-gray-500 outline-none uppercase cursor-pointer ${width ? width : 'w-full md:w-auto min-w-[60px]'}`}
+            >
+                {opts.map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+        </div>
+    ); 
+}
+
+function StatusBadge({ status }) { 
+    const s = (status || '').toUpperCase(); 
+    if(s==='APROVADO') return <span className="px-2 py-1 rounded bg-green-50 text-green-600 border border-green-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto"><CheckCircle size={10}/> MATRICULADO</span>; 
+    if(s==='LISTA_DE_ESPERA') return <span className="px-2 py-1 rounded bg-blue-50 text-blue-500 border border-blue-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto"><Clock size={10}/> LISTA DE ESPERA</span>;
+    if(s==='REJEITADO') return <span className="px-2 py-1 rounded bg-red-50 text-red-500 border border-red-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto opacity-70">REJEITADO</span>; 
+    return <span className="px-2 py-1 rounded bg-yellow-50 text-yellow-600 border border-yellow-100 text-[9px] font-black tracking-wide flex w-fit items-center gap-1 mx-auto"><Hash size={10}/> EM ANÁLISE</span> 
+}
+
+function VagaBarra({ label, total, atual, color }) { const p = total>0?Math.min((atual/total)*100,100):0; return (<div><div className="flex justify-between text-[10px] font-bold mb-1"><span className="text-gray-400 uppercase tracking-wide">{label}</span><span className={atual>=total?'text-red-500 font-black':'text-gray-600'}>{atual} / {total}</span></div><div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden"><div className={`h-full ${color} transition-all duration-500`} style={{width:`${p}%`}}></div></div></div>); }
+
+// --- ALTERAÇÃO AQUI (CLASSE UPPERCASE) ---
+function InputGroup({ label, value, onChange, type="text", full }) { 
+    return (
+        <div className={full?'col-span-full':''}>
+            <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5 ml-0.5">{label}</label>
+            <input 
+                type={type} 
+                className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 outline-none focus:border-[#b26590] focus:ring-1 focus:ring-[#b26590]/20 transition-all placeholder:text-gray-300 uppercase" // ADICIONEI UPPERCASE AQUI
+                value={value||''} 
+                onChange={e=>onChange(e.target.value)} 
+                placeholder="..."
+            />
+        </div>
+    ); 
+}
+
+function SelectGroup({ label, value, onChange, options = [], placeholder = "Selecione..." }) {
   return (
     <div>
       <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1.5 ml-0.5">{label}</label>
       <select 
-        className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 outline-none focus:border-[#b26590] focus:ring-1 focus:ring-[#b26590]/20 transition-all cursor-pointer" 
+        className="w-full p-3 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 outline-none focus:border-[#b26590] focus:ring-1 focus:ring-[#b26590]/20 transition-all cursor-pointer uppercase" 
         value={value || ''} 
         onChange={e => onChange(e.target.value)}
       >
