@@ -17,14 +17,17 @@ import logoCedesp from '../assets/logo.png';
 
 // --- FUNÇÕES AUXILIARES ---
 
-// Função para comparar dois objetos e retornar as diferenças
 const getChanges = (original, updated) => {
   const changes = {};
   Object.keys(updated).forEach(key => {
-    // Ignora campos que não precisam ir pro log
-    if (key === 'fotoUrl' || key === 'fotoPerfil' || key === 'dataCriacao') return;
+    // Ignora campos técnicos e fotos no log
+    if (['fotoUrl', 'fotoPerfil', 'dataCriacao', 'id', 'timestamp', 'dataNascimento'].includes(key)) return;
 
-    if (original[key] !== updated[key]) {
+    // Normaliza para comparação (trata null vs undefined vs vazio)
+    const valOriginal = original[key] ? String(original[key]).trim().toUpperCase() : "";
+    const valNovo = updated[key] ? String(updated[key]).trim().toUpperCase() : "";
+
+    if (valOriginal !== valNovo) {
       changes[key] = {
         de: original[key] || 'Vazio',
         para: updated[key] || 'Vazio'
@@ -154,12 +157,18 @@ export default function Dashboard() {
         let lista = []; 
         snap.forEach(doc => { 
           const d = doc.data(); 
+          // Tratamento para limpar e padronizar o nome do curso ao ler do banco
+          // Isso resolve conflito de cursoPrincipal vs nomeCurso antigo
+          const cursoRaw = d.cursoPrincipal || d.nomeCurso || "NÃO INFORMADO";
+          
           lista.push({ 
-            id: doc.id, ...d, 
-            nomeCompleto: d.nomeCompleto || d.nome || "Sem Nome", 
+            id: doc.id, 
+            ...d, 
+            nomeCompleto: d.nomeCompleto || d.nome || "SEM NOME", 
             fotoUrl: d.fotoPerfil || d.fotoUrl || "", 
-            cursoPrincipal: d.cursoPrincipal || d.nomeCurso || "Não informado", 
-            periodoCurso: d.periodoCurso || d.periodo || "Não definido" 
+            // Normaliza rigorosamente para o Frontend não se perder
+            cursoPrincipal: String(cursoRaw).trim().toUpperCase(),
+            periodoCurso: d.periodoCurso || d.periodo || "NÃO DEFINIDO" 
           }); 
         });
         setAlunos(lista); 
@@ -234,28 +243,30 @@ export default function Dashboard() {
     try {
         const dados = { ...editingAluno };
 
-        // === AUTOMÁTICO: CONVERTER TUDO PARA MAIÚSCULO ===
-        // Isso garante que todos os dados salvos e o PDF fiquem em Uppercase
-        // Ignoramos: fotoUrl, email e IDs para não quebrar links ou logins.
-        const camposIgnorar = ['id', 'fotoUrl', 'fotoPerfil', 'email', 'dataCriacao', 'timestamp', 'dataNascimento'];
+        // 1. ELIMINAR CAMPOS FANTASMAS (Importantíssimo)
+        // Isso impede que dados antigos (ex: nomeCurso) sobrescrevam o cursoPrincipal no PDF
+        if ('nomeCurso' in dados) delete dados.nomeCurso;
+        if ('periodo' in dados) delete dados.periodo;
+        if ('nome' in dados) delete dados.nome;
 
+        // 2. FORÇAR UPPERCASE EM TUDO
+        const camposIgnorar = ['id', 'fotoUrl', 'fotoPerfil', 'email', 'dataCriacao', 'timestamp', 'dataNascimento'];
         Object.keys(dados).forEach(key => {
-            // Se for texto, existe e não estiver na lista de ignorados
             if (typeof dados[key] === 'string' && dados[key] && !camposIgnorar.includes(key)) {
-                dados[key] = dados[key].toUpperCase();
+                dados[key] = dados[key].toUpperCase().trim();
             }
         });
         
-        // Gerar matrícula se aprovado
+        // 3. Garantir matrícula para APROVADO
         if (dados.status === 'APROVADO' && !dados.numeroMatricula) { 
             dados.numeroMatricula = `2026.${Math.floor(1000 + Math.random() * 9000)}`; 
         }
         
+        // 4. Logs e Verificação de Alterações
         if(alunoOriginal) {
             const statusOriginal = (alunoOriginal.status || 'PENDENTE').toUpperCase();
             const statusNovo = (dados.status || 'PENDENTE').toUpperCase();
 
-            // Logs de status
             if (statusOriginal !== statusNovo) {
                 if(statusNovo === 'APROVADO') await createLog('APROVOU_ALUNO', dados);
                 else if (statusNovo === 'REJEITADO') await createLog('REJEITOU_ALUNO', dados);
@@ -263,19 +274,21 @@ export default function Dashboard() {
                 else await createLog('ALTEROU_STATUS', dados);
             } 
 
-            // Logs de alteração de campos
+            // Comparar dados normalizados
             const changes = getChanges(alunoOriginal, dados);
             if (Object.keys(changes).length > 0) {
                 await createLog('EDITOU_FICHA', dados, changes);
             }
         }
 
-        // Salva os dados (agora padronizados em MAIÚSCULO)
+        // Salvar limpando o documento antigo (set com merge evita perda de dados não mapeados, update é seguro se doc existe)
+        // Usar updateDoc pois estamos apenas atualizando
         await updateDoc(doc(db, "alunos", editingAluno.id), dados);
         alert("Ficha atualizada com sucesso!"); 
         setEditingAluno(null);
 
     } catch (err) { 
+        console.error("Erro Save:", err);
         alert("Erro ao salvar: " + err.message); 
     } finally { 
         setIsSaving(false); 
@@ -309,26 +322,25 @@ export default function Dashboard() {
       if(window.confirm("Remover acesso?")) await deleteDoc(doc(db, "login_acessos", id)); 
   };
 
-  // --- LÓGICA DE CONTAGEM (IGNORA CASE E ESPAÇOS) ---
+  // --- LÓGICA DE CONTAGEM ROBUSTA ---
   const contarInscritos = useCallback((nomeCurso, periodoCurso) => {
     return alunos.filter(aluno => {
-      const cursoAluno = (aluno.cursoPrincipal || aluno.nomeCurso || '').trim().toLowerCase();
-      const periodoAluno = (aluno.periodoCurso || aluno.periodo || '').trim().toLowerCase();
-      const statusAluno = (aluno.status || '').toUpperCase();
+      // Normalização agressiva para contagem precisa
+      const cursoAluno = String(aluno.cursoPrincipal || '').trim().toUpperCase();
+      const periodoAluno = String(aluno.periodoCurso || '').trim().toUpperCase();
+      const statusAluno = String(aluno.status || '').toUpperCase();
       
-      const nomeMatch = cursoAluno === nomeCurso.trim().toLowerCase();
-      const periodoMatch = periodoAluno === periodoCurso.trim().toLowerCase();
-      // Só conta vaga se estiver aprovado
+      const nomeMatch = cursoAluno === nomeCurso.trim().toUpperCase();
+      const periodoMatch = periodoAluno === periodoCurso.trim().toUpperCase();
       const statusMatch = statusAluno === 'APROVADO'; 
       
       return nomeMatch && periodoMatch && statusMatch;
     }).length;
   }, [alunos]);
 
-  // --- LÓGICA DE FILTRO E ORDENAÇÃO ---
+  // --- LÓGICA DE FILTRO ROBUSTA ---
   const filteredSorted = alunos.filter(a => { 
     const s = searchTerm.toLowerCase(); 
-    // Pesquisa
     const search = (a.nomeCompleto || '').toLowerCase().includes(s) || 
                    (a.cpf || '').includes(s) || 
                    (a.numeroMatricula || '').includes(s);
@@ -336,12 +348,12 @@ export default function Dashboard() {
     const studentStatus = (a.status || 'PENDENTE').toUpperCase(); 
     const statusMatches = statusFilter === 'TODOS' || studentStatus === statusFilter; 
     
-    // Tratamento de PERÍODO
-    const periodoMatches = periodoFilter === 'TODOS' ? true : (a.periodoCurso || a.periodo || '').trim().toLowerCase() === periodoFilter.trim().toLowerCase(); 
+    // Filtros de Período e Curso também com normalização forçada
+    const periodoMatches = periodoFilter === 'TODOS' ? true : String(a.periodoCurso || '').trim().toUpperCase() === periodoFilter.toUpperCase(); 
     
     // Tratamento de CURSO
-    const cursoAluno = (a.cursoPrincipal || '').trim().toLowerCase();
-    const cursoFiltroLimpo = cursoFilter.trim().toLowerCase();
+    const cursoAluno = String(a.cursoPrincipal || '').trim().toUpperCase();
+    const cursoFiltroLimpo = cursoFilter.trim().toUpperCase();
     const cursoMatches = cursoFilter === 'TODOS' ? true : (cursoAluno === cursoFiltroLimpo);
 
     return search && statusMatches && periodoMatches && cursoMatches; 
@@ -365,7 +377,6 @@ export default function Dashboard() {
     espera: alunos.filter(a => (a.status||'').toUpperCase() === 'LISTA_DE_ESPERA').length 
   };
 
-  // --- RENDERIZAÇÃO ---
   if (loading) return <div className="min-h-screen flex items-center justify-center font-bold text-[#b26590] animate-pulse">Carregando Sistema CEDESP...</div>;
 
   return (
@@ -411,9 +422,9 @@ export default function Dashboard() {
               <div className="p-4 border-b border-gray-50 flex flex-col lg:flex-row gap-4 justify-between items-center">
                   <div className="relative w-full lg:max-w-md group"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18}/><input className="pl-12 pr-4 py-2.5 w-full bg-[#FAFAFA] border border-transparent focus:bg-white focus:border-[#b26590]/30 rounded-xl outline-none text-sm" placeholder="Nome, CPF ou N° Matrícula..." value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)} /></div>
                   <div className="flex flex-wrap md:flex-nowrap gap-2 w-full lg:w-auto justify-end">
-                      <SelectFilter icon={<GraduationCap size={14}/>} val={cursoFilter} set={setCursoFilter} opts={["TODOS", ...metasVagas.map(c=>c.id)]} width="w-32 lg:w-48" />
+                      <SelectFilter icon={<GraduationCap size={14}/>} val={cursoFilter} set={setCursoFilter} opts={["TODOS", ...metasVagas.map(c=>c.id.toUpperCase())]} width="w-32 lg:w-48" />
                       <SelectFilter icon={<Filter size={14}/>} val={statusFilter} set={setStatusFilter} opts={["TODOS","PENDENTE","APROVADO","LISTA_DE_ESPERA","REJEITADO"]} />
-                      <SelectFilter icon={<Sun size={14}/>} val={periodoFilter} set={setPeriodoFilter} opts={["TODOS","Manhã","Tarde"]} />
+                      <SelectFilter icon={<Sun size={14}/>} val={periodoFilter} set={setPeriodoFilter} opts={["TODOS","MANHÃ","TARDE"]} />
                       <button onClick={()=>setSortOrder(s=>s==='RECENTES'?'AZ':'RECENTES')} className="p-2.5 bg-gray-50 hover:bg-gray-100 text-gray-500 rounded-lg border border-gray-200" title="Ordernar"><ArrowDownAZ size={16}/></button>
                       <button onClick={()=>window.location.reload()} className="p-2.5 bg-[#e67a41]/10 text-[#e67a41] hover:bg-[#e67a41]/20 rounded-lg" title="Atualizar"><RefreshCw size={16}/></button>
                   </div>
@@ -502,29 +513,30 @@ export default function Dashboard() {
                   <div className="flex items-center gap-2 pb-2 border-b border-gray-200 mb-4"><GraduationCap className="text-[#b26590]"/> <h4 className="text-sm font-black text-gray-700 uppercase">Escolaridade e Curso</h4></div>
                   
                   <div className="bg-[#b26590]/5 p-4 rounded-xl border border-[#b26590]/10 mb-4">
+                    {/* AQUI É A CORREÇÃO PRINCIPAL: FORÇANDO VALUE UPPERCASE */}
                     <SelectGroup 
                       label="Opção 1 de Curso (Principal)" 
-                      value={editingAluno.cursoPrincipal} 
+                      value={(editingAluno.cursoPrincipal || '').trim().toUpperCase()} 
                       onChange={v => setEditingAluno({...editingAluno, cursoPrincipal: v})}
-                      options={metasVagas.map(meta => meta.id)}
+                      options={metasVagas.map(meta => meta.id.toUpperCase())}
                       placeholder="Selecione o curso principal..."
                     />
                   </div>
                   
                   <SelectGroup 
                     label="Opção 2 (Reserva)" 
-                    value={editingAluno.cursoSecundario} 
+                    value={(editingAluno.cursoSecundario || '').trim().toUpperCase()} 
                     onChange={v => setEditingAluno({...editingAluno, cursoSecundario: v})}
-                    options={metasVagas.map(meta => meta.id)}
+                    options={metasVagas.map(meta => meta.id.toUpperCase())}
                     placeholder="Selecione o curso reserva..."
                   />
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <SelectGroup 
                       label="Turno Preferencial" 
-                      value={editingAluno.periodoCurso} 
+                      value={(editingAluno.periodoCurso || '').trim().toUpperCase()} 
                       onChange={v => setEditingAluno({...editingAluno, periodoCurso: v})}
-                      options={["Manhã", "Tarde"]}
+                      options={["MANHÃ", "TARDE"]}
                       placeholder="Selecione o turno..."
                     />
                     <InputGroup 
